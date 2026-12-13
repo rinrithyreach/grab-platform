@@ -30,7 +30,7 @@ for (const route of routes) {
     assert.ok(!html.includes('href="/mart"'), "Mart is absent from home navigation");
     assert.ok(html.includes('href="/merchant"'), "Home navigation links to the merchant portal");
   }
-  if (route === "/express") assert.ok(html.includes("Shop &amp; deliver") && !html.includes("senderName"), "Express shop is rendered without the parcel form");
+  if (route === "/express") assert.ok(html.includes("Shop &amp; deliver") && html.includes('href="/express/send"'), "Express shop links to the separate parcel form");
   if (route === "/merchant/register") {
     for (const field of ["businessName", "ownerName", "contactPhone", "email", "address", "city", "openingHours", "description"])
       assert.ok(html.includes(`name="${field}"`), `Merchant registration includes ${field}`);
@@ -48,6 +48,7 @@ for (const route of routes) {
   console.log(`PASS ${route}`);
 }
 
+assert.equal((await fetch(new URL("/express/send", base))).status, 200, "Parcel booking is reachable");
 const mart = await fetch(new URL("/mart", base), { redirect: "manual" });
 assert.equal(mart.status, 307);
 assert.equal(mart.headers.get("location"), "/express");

@@ -28,7 +28,8 @@ public record MerchantListingRequest(
     [Required, StringLength(1500, MinimumLength = 10)] string Description,
     [property: JsonRequired] [Range(typeof(decimal), "0.01", "999999.99")] decimal Price,
     [property: JsonRequired] Guid ImageId,
-    bool IsPublished, bool ShowInSlideshow, Guid? CategoryId = null);
+    bool IsPublished, bool ShowInSlideshow, Guid? CategoryId = null,
+    [Range(0, 1000000000)] int? Stock = null, int? OriginalStock = null);
 
 // Public names use BusinessName (the rider's name for GrabRide). License plates stay private.
 public record MerchantPublicDto(Guid Id, MerchantServiceKind Service, string BusinessName,
@@ -38,9 +39,12 @@ public record MerchantProfileDto(Guid Id, MerchantServiceKind Service, string Bu
     string OwnerName, string ContactPhone, string? Email, string Address, string City,
     string Category, string Description, string OpeningHours, string? MotorcycleLicensePlate, RideVehicleType? VehicleType);
 public record MerchantListingDto(Guid Id, string Title, string Description, decimal Price,
-    Guid ImageId, string ImageUrl, bool IsPublished, bool ShowInSlideshow, DateTimeOffset UpdatedAt, Guid? CategoryId = null);
+    Guid ImageId, string ImageUrl, bool IsPublished, bool ShowInSlideshow, DateTimeOffset UpdatedAt, Guid? CategoryId = null, int? Stock = null);
 public record MerchantOfferDto(Guid Id, string Title, string Description, decimal Price,
-    string ImageUrl, MerchantPublicDto Merchant, Guid? CategoryId = null);
+    string ImageUrl, MerchantPublicDto Merchant, Guid? CategoryId = null, int? Stock = null);
+public record SalesDay(DateOnly Date, int Orders, decimal NetSales);
+public record ProductSales(Guid ListingId, string Title, int Units, decimal GrossSales);
+public record MerchantSalesDto(List<SalesDay> Days, List<ProductSales> Products, decimal Discounts);
 public record MerchantStorefrontDto(MerchantPublicDto Merchant, List<MerchantOfferDto> Listings);
 public record MerchantDashboardDto(MerchantProfileDto Profile, List<MerchantListingDto> Listings);
 public record RideMerchantAreaDto(Guid Id, string Name, string Address, string OpeningHours, RideVehicleType VehicleType);

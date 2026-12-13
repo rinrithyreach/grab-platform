@@ -24,7 +24,7 @@ export function PartnerProductPurchase({ offer, buyNow = false }: { offer: Merch
   const router = useRouter();
   const cart = usePartnerCart(); const [quantity, setQuantity] = useState(1);
   const inCart = cart.merchantId === offer.merchant.id ? cart.lines.find(l => l.listingId === offer.id)?.qty ?? 0 : 0;
-  const remaining = Math.max(0, MAX_PARTNER_QTY - inCart);
+  const remaining = Math.max(0, Math.min(MAX_PARTNER_QTY, offer.stock ?? MAX_PARTNER_QTY) - inCart);
   const qty = Math.min(quantity, Math.max(1, remaining));
   const title = merchantProductTitle(offer.title, lang, offer.merchant.service);
   async function add(thenCheckout = false) {
@@ -33,7 +33,9 @@ export function PartnerProductPurchase({ offer, buyNow = false }: { offer: Merch
     if (result === "ok") { setQuantity(1); if (thenCheckout) router.push("/cart"); else toast(t("store.added", { name: title })); }
     else if (result === "limit") toast(t("partner.limit"), "error");
   }
+  if (offer.stock === 0) return <p className="food-purchase-panel font-bold">{t("wish.unavailable")}</p>;
   return <div className="food-purchase-panel">
+    {offer.stock != null && <p className="text-sm font-semibold text-brand">{pick(`${offer.stock} available`, `នៅសល់ ${offer.stock}`)}</p>}
     <div className="food-purchase-label"><span>{pick("How many would you like?", "តើអ្នកចង់បានប៉ុន្មាន?")}</span><span>{money(offer.price)} {pick("each", "ក្នុងមួយមុខ")}</span></div>
     <div className="food-purchase-row">
       <div className="food-quantity" role="group" aria-label={pick("Quantity", "ចំនួន")}>
@@ -64,12 +66,13 @@ export function PartnerAddButton({ offer }: { offer: MerchantOffer }) {
     else if (result === "limit") toast(t("partner.limit"), "error");
   }
 
+  if (offer.stock === 0) return <span className="text-sm font-semibold text-muted">{t("wish.unavailable")}</span>;
   if (!qty) return <button type="button" onClick={add} className="btn-primary h-10 w-full text-sm" aria-label={t("store.add", { name: title })}>+ {t("partner.add")}</button>;
   return (
     <div className="flex items-center justify-between gap-3 rounded-full bg-brand-soft p-1">
       <button type="button" onClick={() => setPartnerQty(offer.id, qty - 1)} aria-label={`${t("store.decrease")}: ${title}`} className={`${roundBtn} bg-background text-brand`}>−</button>
       <span className="text-sm font-semibold text-brand" aria-live="polite">{t("partner.inCart", { n: qty })}</span>
-      <button type="button" onClick={add} disabled={qty >= MAX_PARTNER_QTY} aria-label={`${t("store.increase")}: ${title}`} className={`${roundBtn} bg-brand text-white dark:text-background`}>+</button>
+      <button type="button" onClick={add} disabled={qty >= Math.min(MAX_PARTNER_QTY, offer.stock ?? MAX_PARTNER_QTY)} aria-label={`${t("store.increase")}: ${title}`} className={`${roundBtn} bg-brand text-white dark:text-background`}>+</button>
     </div>
   );
 }
@@ -88,12 +91,13 @@ export function PartnerStickyBuyBar({ offer, title }: { offer: MerchantOffer; ti
     if (result === "ok") toast(t("store.added", { name: title }));
     else if (result === "limit") toast(t("partner.limit"), "error");
   }
+  if (offer.stock === 0) return null;
   return (
     <div className="express-buy-bar lg:hidden">
       <div className="mx-auto flex max-w-3xl items-center gap-3">
         <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-xs text-muted">{title}</span><span className="block text-lg font-extrabold text-brand">{money(offer.price)}</span></span>
         {count > 0 && cart.merchantId === offer.merchant.id && <Link href="/cart" className="relative grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-border bg-surface" aria-label={`${t("store.viewCart")} (${count})`}><Icon name="bag" /><span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white dark:text-background">{count}</span></Link>}
-        <button type="button" onClick={add} disabled={inCart >= MAX_PARTNER_QTY} className="btn-primary h-12 shrink-0 px-5 text-sm" aria-label={t("store.add", { name: title })}>{inCart ? pick(`Add another (${inCart})`, `បន្ថែមទៀត (${inCart})`) : t("partner.add")}</button>
+        <button type="button" onClick={add} disabled={inCart >= Math.min(MAX_PARTNER_QTY, offer.stock ?? MAX_PARTNER_QTY)} className="btn-primary h-12 shrink-0 px-5 text-sm" aria-label={t("store.add", { name: title })}>{inCart ? pick(`Add another (${inCart})`, `បន្ថែមទៀត (${inCart})`) : t("partner.add")}</button>
       </div>
     </div>
   );

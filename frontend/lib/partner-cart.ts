@@ -15,10 +15,10 @@ import { createLocalStore } from "./local-store";
 export const MAX_PARTNER_QTY = 50;
 export const MAX_PARTNER_LINES = 30;
 
-export interface PartnerLine { listingId: string; title: string; price: number; imageUrl: string; qty: number }
+export interface PartnerLine { listingId: string; title: string; price: number; imageUrl: string; qty: number; stock?: number | null }
 export interface PartnerCart { merchantId: string | null; merchantName: string; lines: PartnerLine[] }
 /** The fields of a storefront listing the cart needs. */
-export interface PartnerOffer { id: string; title: string; price: number; imageUrl: string; merchant: { id: string; businessName: string } }
+export interface PartnerOffer { id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
 
 const EMPTY: PartnerCart = { merchantId: null, merchantName: "", lines: [] };
 const validLine = (l: PartnerLine) => !!l && typeof l.listingId === "string" && typeof l.title === "string"
@@ -49,8 +49,8 @@ export function putPartnerItem(offer: PartnerOffer, qty = 1) {
   const current = store.get();
   const cart = current.merchantId === offer.merchant.id ? current : EMPTY;
   const existing = cart.lines.find((l) => l.listingId === offer.id);
-  if ((existing?.qty ?? 0) + qty > MAX_PARTNER_QTY || (!existing && cart.lines.length >= MAX_PARTNER_LINES)) return false;
-  const line = { listingId: offer.id, title: offer.title, price: offer.price, imageUrl: offer.imageUrl };
+  if ((existing?.qty ?? 0) + qty > Math.min(offer.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY) || (!existing && cart.lines.length >= MAX_PARTNER_LINES)) return false;
+  const line = { listingId: offer.id, title: offer.title, price: offer.price, imageUrl: offer.imageUrl, stock: offer.stock };
   const lines = existing
     ? cart.lines.map((l) => (l.listingId === offer.id ? { ...l, ...line, qty: l.qty + qty } : l))
     : [...cart.lines, { ...line, qty }];
@@ -62,6 +62,8 @@ export function putPartnerItem(offer: PartnerOffer, qty = 1) {
 export function setPartnerQty(listingId: string, qty: number) {
   if (!Number.isSafeInteger(qty) || qty < 0 || qty > MAX_PARTNER_QTY) return;
   const cart = store.get();
+  const current = cart.lines.find(l => l.listingId === listingId);
+  if (current && qty > current.qty && qty > (current.stock ?? MAX_PARTNER_QTY)) return;
   const lines = cart.lines.map((l) => (l.listingId === listingId ? { ...l, qty } : l)).filter((l) => l.qty > 0);
   store.set(lines.length ? { ...cart, lines } : EMPTY);
 }
@@ -79,13 +81,13 @@ export function clearSubmittedPartnerCart(submitted: PartnerCart) {
  * Brings the cart up to date with the merchant's current storefront: new titles/prices
  * are shown and products that were unpublished are removed. Returns how many lines were removed.
  */
-export function refreshPartnerCart(merchantId: string, merchantName: string, listings: { id: string; title: string; price: number; imageUrl: string }[]) {
+export function refreshPartnerCart(merchantId: string, merchantName: string, listings: Omit<PartnerOffer, "merchant">[]) {
   const cart = store.get();
   if (cart.merchantId !== merchantId || !cart.lines.length) return 0;
   const byId = new Map(listings.map((l) => [l.id, l]));
   const lines = cart.lines.flatMap((l) => {
     const live = byId.get(l.listingId);
-    return live ? [{ ...l, title: live.title, price: live.price, imageUrl: live.imageUrl }] : [];
+    return live && live.stock !== 0 ? [{ ...l, title: live.title, price: live.price, imageUrl: live.imageUrl, stock: live.stock }] : [];
   });
   const removed = cart.lines.length - lines.length;
   const next = lines.length ? { merchantId, merchantName, lines } : EMPTY;

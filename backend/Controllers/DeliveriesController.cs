@@ -40,9 +40,9 @@ public class DeliveriesController(DeliveryService deliveries) : ApiControllerBas
     public Task<ParcelDeliveryDto> Status(Guid id, DeliveryStatusRequest request, CancellationToken ct) =>
         deliveries.CourierStatus(UserId, id, request.Status, ct);
 
-    [HttpPatch("{id:guid}/stops/{stopId:guid}/status"), Authorize(Roles = "Merchant")]
+    [HttpPatch("{id:guid}/stops/{stopId:guid}/status"), Authorize(Roles = "Merchant"), EnableRateLimiting("delivery-stop")]
     public Task<ParcelDeliveryDto> StopStatus(Guid id, Guid stopId, DeliveryStopStatusRequest request, CancellationToken ct) =>
-        deliveries.UpdateStop(UserId, id, stopId, request.Status, request.FailureReason, ct);
+        deliveries.UpdateStop(UserId, id, stopId, request.Status, request.FailureReason, request.DeliveryPin, ct);
 
     [HttpPost("{id:guid}/stops/{stopId:guid}/cod/collected"), Authorize(Roles = "Merchant")]
     public Task<ParcelDeliveryDto> CodCollected(Guid id, Guid stopId, CancellationToken ct) =>

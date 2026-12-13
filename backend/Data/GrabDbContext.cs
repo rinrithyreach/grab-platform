@@ -147,6 +147,8 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<MerchantListing>().Property(x => x.Description).HasMaxLength(1500);
         b.Entity<MerchantListing>().Property(x => x.Price).HasPrecision(12, 2);
         b.Entity<MerchantListing>().HasIndex(x => new { x.IsPublished, x.UpdatedAt });
+        b.Entity<MerchantListing>().Property(x => x.Stock).IsConcurrencyToken();
+        b.Entity<MerchantListing>().ToTable(t => t.HasCheckConstraint("CK_MerchantListings_Stock", "[Stock] >= 0"));
         b.Entity<MerchantListing>().ToTable(t => t.HasCheckConstraint("CK_MerchantListings_Price", "[Price] > 0"));
         b.Entity<MerchantImage>().HasOne<Merchant>().WithMany().HasForeignKey(x => x.MerchantId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MerchantImage>().Property(x => x.ContentType).HasMaxLength(30);
@@ -210,6 +212,7 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<DeliveryStop>().Property(x => x.Address).HasMaxLength(300);
         b.Entity<DeliveryStop>().Property(x => x.Description).HasMaxLength(300);
         b.Entity<DeliveryStop>().Property(x => x.FailureReason).HasMaxLength(300);
+        b.Entity<DeliveryStop>().Property(x => x.DeliveryPin).HasMaxLength(6);
         b.Entity<DeliveryStop>().Property(x => x.ParcelSize).HasConversion<string>().HasMaxLength(20);
         b.Entity<DeliveryStop>().Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.Entity<DeliveryStop>().Property(x => x.WeightKg).HasPrecision(8, 2);

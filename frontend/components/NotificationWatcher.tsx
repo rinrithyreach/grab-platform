@@ -272,7 +272,7 @@ export default function NotificationWatcher() {
       await Promise.all(merchants.map(async (id) => {
         try {
           const store = await api.merchantStorefront(id, ctrl.signal);
-          store.listings.forEach((o) => listings.set(o.id, o));
+          store.listings.forEach((o) => { if (o.stock !== 0) listings.set(o.id, o); });
           checked.add(id);
         } catch (err) {
           // A store that no longer exists means everything saved from it is sold out.

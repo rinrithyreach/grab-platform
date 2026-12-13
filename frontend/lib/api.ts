@@ -50,9 +50,38 @@ export type MerchantPublic = Omit<MerchantProfile, "ownerName" | "motorcycleLice
 export interface MerchantListingRequest {
   title: string; description: string; price: number; imageId: string; isPublished: boolean; showInSlideshow: boolean;
   categoryId?: string | null;
+  stock?: number | null;
+  originalStock?: number | null;
 }
 export interface MerchantListing extends MerchantListingRequest { id: string; imageUrl: string; updatedAt: string }
-export interface MerchantOffer { id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null }
+export interface MerchantOffer { id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null; stock?: number | null }
+export interface MerchantSales {
+  days: { date: string; orders: number; netSales: number }[];
+  products: { listingId: string; title: string; units: number; grossSales: number }[];
+  discounts: number;
+}
+export interface ParcelStop {
+  address: string; latitude: number; longitude: number; recipientName: string; recipientPhone: string;
+  description: string; weightKg: number; parcelSize: "Documents" | "Small" | "Medium" | "Large"; codAmount: number;
+}
+export interface ParcelRequest {
+  pickupName: string; pickupPhone: string; pickupAddress: string; pickupLatitude: number; pickupLongitude: number;
+  stops: ParcelStop[]; serviceType: "Instant" | "Scheduled" | "SameDay"; scheduledPickupAt: string | null;
+  prohibitedItemsAcknowledged: boolean; requireDeliveryPin: boolean;
+}
+export interface ParcelQuote {
+  totalFare: number; distanceKm: number; etaMinutes: number; expiresAt: string;
+}
+export interface ParcelDelivery extends Omit<ParcelRequest, "stops" | "prohibitedItemsAcknowledged" | "requireDeliveryPin"> {
+  id: string; createdAt: string; updatedAt: string; totalFare: number; courierName: string | null; courierPhone: string | null;
+  courierLocation: RideDriverLocation | null;
+  status: "Pending" | "Scheduled" | "Accepted" | "PickedUp" | "InTransit" | "Delivered" | "Failed" | "Cancelled";
+  stops: (ParcelStop & { id: string; status: "Pending" | "Failed" | "Delivered" | "Returned"; codCollected: boolean; failureReason: string | null; requiresPin: boolean; deliveryPin: string | null })[];
+}
+export interface CourierInbox {
+  activeDelivery: ParcelDelivery | null;
+  requests: { id: string; pickupAddress: string; dropoffAddresses: string[]; totalWeightKg: number; totalFare: number; scheduledPickupAt: string | null }[];
+}
 export interface MerchantDashboard { profile: MerchantProfile; listings: MerchantListing[] }
 export interface RideMerchantArea { id: string; name: string; address: string; openingHours: string; vehicleType: RideVehicleType }
 export interface MerchantStorefront { merchant: MerchantPublic; listings: MerchantOffer[] }
@@ -272,6 +301,20 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     rideMerchantAreas: (page = 1, signal?: AbortSignal) => request<RideMerchantArea[]>(`/api/merchants/ride-areas?page=${page}`, "GET", undefined, signal),
     merchantRideInbox: (signal?: AbortSignal) => request<MerchantRideInbox>("/api/merchants/ride-requests", "GET", undefined, signal),
     respondMerchantRide: (id: string, accept: boolean) => request<MerchantRideInbox>(`/api/merchants/ride-requests/${encodeURIComponent(id)}/response`, "POST", { accept }),
+    merchantSales: (days: number, signal?: AbortSignal) => request<MerchantSales>(`/api/merchants/sales?days=${days}`, "GET", undefined, signal),
+    quoteParcel: (body: ParcelRequest, signal?: AbortSignal) => request<ParcelQuote>("/api/deliveries/quote", "POST", body, signal),
+    bookParcel: (body: ParcelRequest) => request<ParcelDelivery>("/api/deliveries", "POST", body),
+    myParcels: (page: number, signal?: AbortSignal) => request<ParcelDelivery[]>(`/api/deliveries/mine?page=${page}`, "GET", undefined, signal),
+    cancelParcel: (id: string) => request<ParcelDelivery>(`/api/deliveries/${encodeURIComponent(id)}/cancel`, "PATCH"),
+    courierInbox: (signal?: AbortSignal) => request<CourierInbox>("/api/deliveries/courier/inbox", "GET", undefined, signal),
+    acceptParcel: (id: string) => request<ParcelDelivery>(`/api/deliveries/${encodeURIComponent(id)}/accept`, "POST"),
+    moveParcel: (id: string, status: "PickedUp" | "InTransit") => request<ParcelDelivery>(`/api/deliveries/${encodeURIComponent(id)}/status`, "PATCH", { status }),
+    completeStop: (id: string, stopId: string, body: { status: "Delivered" | "Failed"; failureReason?: string; deliveryPin?: string }) =>
+      request<ParcelDelivery>(`/api/deliveries/${encodeURIComponent(id)}/stops/${encodeURIComponent(stopId)}/status`, "PATCH", body),
+    collectParcelCash: (id: string, stopId: string) => request<ParcelDelivery>(
+      `/api/deliveries/${encodeURIComponent(id)}/stops/${encodeURIComponent(stopId)}/cod/collected`, "POST"),
+    updateParcelLocation: (id: string, point: RideLocation | null, signal?: AbortSignal) =>
+      request<ParcelDelivery>(`/api/deliveries/${encodeURIComponent(id)}/location`, point ? "PATCH" : "DELETE", point ?? undefined, signal),
     merchantDashboard: async (signal?: AbortSignal) => {
       const data = await request<MerchantDashboard>("/api/merchants/me", "GET", undefined, signal);
       return { ...data, listings: data.listings.map(withImage) };

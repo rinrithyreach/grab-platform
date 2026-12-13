@@ -11,6 +11,7 @@ const TITLES: Record<string, MessageKey> = {
   "/credits": "credits.title",
   "/deliveries": "nav.deliveries",
   "/express": "express.title",
+  "/express/send": "express.sendParcel",
   "/food": "food.title",
   "/favorites": "fav.title",
   "/login": "nav.login",

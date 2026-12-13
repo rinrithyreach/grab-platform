@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import LoginRequired from "@/components/LoginRequired";
+import ParcelDetails, { useParcelFeed } from "@/components/ParcelDetails";
+import { useAuth } from "@/lib/auth";
+import { confirmDialog } from "@/lib/dialog";
 import BackButton from "@/components/BackButton";
 import RideMap from "@/components/RideMap";
 import { money } from "@/lib/brand";
@@ -13,18 +17,60 @@ import { PLACES } from "@/lib/places";
 
 const STEPS: DeliveryStatus[] = ["Pending", "Accepted", "PickedUp", "Delivered"];
 
+function LiveHistory({ page, changePage }: { page: number; changePage: (page: number) => void }) {
+  const { api } = useAuth();
+  const { t, pick } = useT();
+  const read = useCallback((signal: AbortSignal) => api.myParcels(page, signal), [api, page]);
+  const { data, notice, act, busy } = useParcelFeed(read);
+  async function cancel(id: string) {
+    if (await confirmDialog({ title: pick("Cancel this delivery?", "បោះបង់ការដឹកនេះ?"), tone: "danger" })) {
+      await act(() => api.cancelParcel(id), (rows, next) => rows.map(d => d.id === next.id ? next : d));
+    }
+  }
+  return <section className="mt-5 space-y-4">
+    {notice}
+    {data?.length === 0 && <p className="card p-8 text-center">{t("express.empty")}</p>}
+    {data?.map(parcel => <article key={parcel.id} className="card min-w-0 p-5">
+      <ParcelDetails parcel={parcel} />
+      {["Pending", "Scheduled", "Accepted"].includes(parcel.status) &&
+        <button className="btn-outline mt-4 text-sm" disabled={busy} onClick={() => cancel(parcel.id)}>{t("rides.cancel")}</button>}
+    </article>)}
+    <div className="flex justify-between">
+      {page > 1 && <button className="btn-outline" onClick={() => changePage(page - 1)}>{pick("Newer", "ថ្មីជាង")}</button>}
+      {data?.length === 50 && <button className="btn-outline" onClick={() => changePage(page + 1)}>{pick("Older", "ចាស់ជាង")}</button>}
+    </div>
+  </section>;
+}
+
 export default function DeliveriesPage() {
+  const { ready, user } = useAuth();
+  const { t } = useT();
+  const [page, setPage] = useState(1);
+  return <div className="mx-auto max-w-3xl px-4 py-8">
+    <BackButton href="/express" />
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-3xl font-bold">{t("nav.deliveries")}</h1>
+      <Link className="btn-primary" href="/express/send">{t("express.sendParcel")}</Link>
+    </div>
+    {!ready ? <p>{t("common.loading")}</p> : user?.role === "Customer" ?
+      <LiveHistory key={`${user.id}-${page}`} page={page} changePage={setPage} /> :
+      user ? <Link href="/merchant" className="btn-outline mt-5">{t("merchant.dashboard")}</Link> :
+        <LoginRequired what="nav.deliveries" returnTo="/deliveries" />}
+    <LegacyHistory />
+  </div>;
+}
+
+function LegacyHistory() {
   const { t, pick, dateLocale } = useT();
   const deliveries = useDeliveries();
   const now = useNow();
   const [tracking, setTracking] = useState<string | null>(null);
   const [error, setError] = useState("");
+  if (!deliveries.length) return null;
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8">
-      <BackButton href="/express" />
-      <h1 className="text-3xl font-bold">{t("nav.deliveries")}</h1>
+    <div className="mt-8">
+      <h2 className="text-lg font-bold">{pick("Previous demo deliveries", "ការដឹកសាកល្បងពីមុន")}</h2>
       {error && <p role="alert" className="mt-4 text-red-600 dark:text-red-400">{error}</p>}
-      {!deliveries.length ? <div className="card mt-6 p-10 text-center"><p className="text-5xl" aria-hidden>📦</p><p className="mt-3 font-semibold">{t("express.empty")}</p><Link href="/express" className="btn-primary mt-5">{t("express.submit")}</Link></div> : (
         <div className="mt-6 space-y-4">
           {deliveries.map((d) => {
             const status = deliveryStatus(d, now);
@@ -53,7 +99,6 @@ export default function DeliveriesPage() {
             </article>;
           })}
         </div>
-      )}
     </div>
   );
 }

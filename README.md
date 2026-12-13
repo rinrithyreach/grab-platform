@@ -4,6 +4,19 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
+## Try the new features
+
+On the API host, run `dotnet ef database update --project backend` from the repository root and restart the API. The `MerchantInventory` and `ParcelDeliveryPin` migrations preserve existing listings and orders. Frontend-only teammates can continue using the shared API once its host is updated.
+
+Use two browser tabs, one signed in as a customer and the other as a GrabExpress merchant.
+
+1. **Send a parcel.** In Express, select **Send a parcel**, choose the pickup and up to five drop-offs, enter the contacts and check the fare. Choose immediate or scheduled pickup. After booking, open **My deliveries** to see a separate six-digit PIN for each recipient. Give the appropriate PIN to each recipient to share at handoff. No SMS is sent.
+2. **Deliver the parcel.** In the merchant dashboard, open **Parcel requests** and accept a job. Share location if desired, confirm pickup, start delivery and enter the recipient’s PIN at each stop. Location sharing requires browser permission and HTTPS or localhost. Keep this tab open. The courier can also record a failed stop with a reason. The customer can cancel before pickup.
+3. **Track inventory.** In **Your listings**, set an available quantity on a published product. Leave it blank for unlimited stock. Orders reserve stock at checkout, including guest orders. Cancellation or rejection returns those units. Published products with five or fewer units appear in the merchant alert. Zero means sold out.
+4. **Review sales.** Buy a listing through the store and mark the order delivered. In **Sales**, check today, the last 7 days or the last 30 days and export the report as CSV. Sales use Phnom Penh dates, exclude delivery fees and reflect discounts. Best sellers show gross product sales before discounts. GrabFood merchants have the same inventory and sales tools.
+
+Parcel booking uses motorcycle service, estimated straight-line fares and simulated cash at pickup. Product sales and parcel fees are separate.
+
 **Running a team clone?** With Node.js 24 installed, run the following from your clone:
 
 ```powershell

@@ -18,7 +18,7 @@ public record DeliveryRequest(
     DeliveryInsuranceTier InsuranceTier = DeliveryInsuranceTier.Basic,
     DateTimeOffset? ScheduledPickupAt = null,
     string? PickupName = null, string? PickupPhone = null,
-    bool ProhibitedItemsAcknowledged = false);
+    bool ProhibitedItemsAcknowledged = false, bool RequireDeliveryPin = false);
 
 public record DeliveryQuoteDto(
     DeliveryServiceType ServiceType, DeliveryVehicleType VehicleType, DeliveryInsuranceTier InsuranceTier,
@@ -30,7 +30,7 @@ public record DeliveryStopDto(
     Guid Id, int Position, string RecipientName, string RecipientPhone, string Address,
     double Latitude, double Longitude, string Description, DeliveryParcelSize ParcelSize, decimal WeightKg,
     decimal CodAmount, bool CodCollected, bool CodPaidOut, DeliveryStopStatus Status,
-    DateTimeOffset? DeliveredAt, Guid? ProofPhotoId, string? FailureReason);
+    DateTimeOffset? DeliveredAt, Guid? ProofPhotoId, string? FailureReason, bool RequiresPin, string? DeliveryPin);
 
 public record DeliveryCourierLocationDto(double Latitude, double Longitude, double? Accuracy, DateTimeOffset UpdatedAt);
 
@@ -54,5 +54,5 @@ public record DeliveryCourierInboxDto(List<DeliveryOfferDto> Requests, ParcelDel
 
 public record DeliveryStatusRequest([EnumDataType(typeof(ParcelDeliveryStatus))] ParcelDeliveryStatus Status);
 public record DeliveryStopStatusRequest([EnumDataType(typeof(DeliveryStopStatus))] DeliveryStopStatus Status,
-    [StringLength(300)] string? FailureReason = null);
+    [StringLength(300)] string? FailureReason = null, [StringLength(6)] string? DeliveryPin = null);
 public record DeliveryLocationRequest(double Latitude, double Longitude, double? Accuracy);

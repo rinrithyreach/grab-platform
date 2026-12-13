@@ -67,6 +67,7 @@ public static class DeliveryPricing
         var previousLongitude = request.PickupLongitude;
         double distanceKm = 0;
         decimal sizeFare = 0;
+        decimal totalWeight = 0;
         decimal codAmount = 0;
         var codStops = 0;
         foreach (var stop in request.Stops)
@@ -94,6 +95,9 @@ public static class DeliveryPricing
                 || stop.WeightKg > sizeLimit || stop.WeightKg > vehicleLimit
                 || request.VehicleType == DeliveryVehicleType.Motorcycle && stop.ParcelSize == DeliveryParcelSize.Large)
                 throw new ApiException(400, "Parcel size or weight exceeds this vehicle's capacity.");
+            totalWeight += stop.WeightKg;
+            if (totalWeight > vehicleLimit)
+                throw new ApiException(400, "The combined weight exceeds this vehicle's capacity.");
             if (stop.CodAmount is < 0 or > 200 || stop.CodAmount != Money(stop.CodAmount))
                 throw new ApiException(400, "Cash on delivery must be between $0 and $200 per recipient.");
             if (booking)

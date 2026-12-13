@@ -1,5 +1,5 @@
 /** Pages a customer may return to after signing in (never an outside URL). */
-export const CUSTOMER_RETURN_PAGES = ["/ride", "/rides", "/cart", "/orders"] as const;
+export const CUSTOMER_RETURN_PAGES = ["/ride", "/rides", "/cart", "/orders", "/express/send", "/deliveries"] as const;
 export type CustomerReturnPage = (typeof CUSTOMER_RETURN_PAGES)[number];
 
 /** Only local, supported destinations can be used after a sign-in or registration. */

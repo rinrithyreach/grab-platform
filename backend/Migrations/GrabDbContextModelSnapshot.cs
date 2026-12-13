@@ -208,6 +208,10 @@ namespace Grab.Api.Migrations
                     b.Property<Guid>("DeliveryId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeliveryPin")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -491,6 +495,10 @@ namespace Grab.Api.Migrations
                     b.Property<bool>("ShowInSlideshow")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("Stock")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -512,6 +520,8 @@ namespace Grab.Api.Migrations
                     b.ToTable("MerchantListings", t =>
                         {
                             t.HasCheckConstraint("CK_MerchantListings_Price", "[Price] > 0");
+
+                            t.HasCheckConstraint("CK_MerchantListings_Stock", "[Stock] >= 0");
                         });
                 });
 
@@ -630,6 +640,9 @@ namespace Grab.Api.Migrations
 
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
+
+                    b.Property<bool>("StockReserved")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Title")
                         .IsRequired()

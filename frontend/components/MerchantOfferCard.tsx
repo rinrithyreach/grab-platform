@@ -18,7 +18,8 @@ export default function MerchantOfferCard({ offer, preview = false, compact = fa
     ? `/partners/${offer.merchant.id}/products/${offer.id}` : `/partners/${offer.merchant.id}`;
   const content = <>
     {/* 4:3 matches the product image format, so captions inside the images are not cropped. */}
-    <div className="aspect-4/3 overflow-hidden bg-brand-soft">
+    <div className="relative aspect-4/3 overflow-hidden bg-brand-soft">
+      {offer.stock === 0 && <span className="absolute left-2 top-2 z-10 rounded-full bg-foreground px-3 py-1 text-xs font-bold text-background">{t("wish.unavailable")}</span>}
       {/* Uploaded images are served by the API rather than the Next image host. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {offer.imageUrl && <img src={offer.imageUrl} alt={title} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />}

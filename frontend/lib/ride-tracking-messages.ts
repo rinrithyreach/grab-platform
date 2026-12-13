@@ -17,7 +17,7 @@ export const enRideTracking = {
   "tracking.stopping": "Stopping sharing…",
   "tracking.sharing": "Sharing your live location with the customer",
   "tracking.locating": "Getting your GPS location…",
-  "tracking.shareHint": "Share your GPS so the customer can see you approaching. Keep this page open during the ride.",
+  "tracking.shareHint": "Share your GPS so the customer can see you approaching. Keep this page open while sharing.",
   "tracking.network": "Location could not be sent. Retrying…",
   "tracking.stopError": "Your GPS is stopped, but the last position could not be cleared. Try stopping again.",
   "tracking.follow": "Follow driver",

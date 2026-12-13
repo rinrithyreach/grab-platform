@@ -93,6 +93,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             if (order.Status != MerchantOrderStatus.Pending)
                 throw new ApiException(409, "The store has already responded to this order, so it can no longer be cancelled.");
             order.Status = MerchantOrderStatus.Cancelled;
+            await RestoreStock(order, ct);
             order.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
@@ -104,7 +105,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (!Enum.IsDefined(r.PaymentMethod)) throw new ApiException(400, "Choose Cash or Card.");
         if (r.Currency is { } currency && !Enum.IsDefined(currency)) throw new ApiException(400, "Choose USD or KHR.");
         var address = Address(r.DeliveryAddress); var note = Note(r.Note);
-        var order = await Build(customerId, r.MerchantId, r.Items, ct);
+        var order = await Build(customerId, r.MerchantId, r.Items, ct, reserve: true);
         order.PaymentMethod = r.PaymentMethod; order.DeliveryAddress = address; order.Note = note;
         order.Currency = r.Currency ?? PaymentCurrency.USD; order.ExchangeRate = Currencies.KhrPerUsd;
         var quote = await Price(customerId, order, r.PromoCode, ct);
@@ -124,7 +125,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     private Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, CancellationToken ct) =>
         promotions.Calculate(customerId, order.MerchantId.ToString(), order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct);
 
-    private async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct)
+    private async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct, bool reserve = false)
     {
         if (items is null || items.Count is < 1 or > OrderLimits.MaxLines)
             throw new ApiException(400, $"An order must contain 1–{OrderLimits.MaxLines} products.");
@@ -149,11 +150,22 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (merchant.UserId == customerId) throw new ApiException(400, "You cannot order from your own store.");
 
         var ids = quantities.Keys.ToList();
-        var listings = await db.MerchantListings.AsNoTracking()
+        var listings = await db.MerchantListings
             .Where(x => ids.Contains(x.Id) && x.MerchantId == merchant.Id && x.IsPublished).ToListAsync(ct);
         // 409 tells the browser to reload the storefront: a product was unpublished or removed.
         if (listings.Count != ids.Count)
             throw new ApiException(409, "Some products in your cart are no longer available. Your cart has been refreshed — please review it and try again.");
+
+        // SaveChanges writes reservations and the order atomically. A competing stock
+        // change fails the entire save with 409 through the listing concurrency token.
+        foreach (var listing in listings)
+        {
+            if (listing.Stock is not int stock) continue;
+            var requested = quantities[listing.Id];
+            if (requested > stock)
+                throw new ApiException(409, $"{listing.Title} has only {stock} available. Please update your cart.");
+            if (reserve) listing.Stock = stock - requested;
+        }
 
         var order = new MerchantOrder
         {
@@ -161,12 +173,22 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             Items = listings.OrderBy(l => ids.IndexOf(l.Id)).Select(l => new MerchantOrderItem
             {
                 ListingId = l.Id, Title = l.Title, UnitPrice = l.Price, Quantity = quantities[l.Id],
+                StockReserved = reserve && l.Stock.HasValue,
             }).ToList(),
         };
         order.Subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity);
         order.DeliveryFee = OrderLimits.DeliveryFee;
         order.Total = order.Subtotal + order.DeliveryFee;
         return order;
+    }
+
+    private async Task RestoreStock(MerchantOrder order, CancellationToken ct)
+    {
+        var quantities = order.Items.Where(i => i.StockReserved).ToDictionary(i => i.ListingId, i => i.Quantity);
+        if (quantities.Count == 0) return;
+        var ids = quantities.Keys.ToList();
+        var listings = await db.MerchantListings.Where(l => l.MerchantId == order.MerchantId && ids.Contains(l.Id)).ToListAsync(ct);
+        foreach (var listing in listings) listing.Stock += quantities[listing.Id];
     }
 
     public async Task<List<MerchantOrderDto>> Mine(Guid customerId, int page, CancellationToken ct)
@@ -186,6 +208,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (order.Status != MerchantOrderStatus.Pending)
             throw new ApiException(409, "The store has already responded to this order, so it can no longer be cancelled.");
         order.Status = MerchantOrderStatus.Cancelled;
+        await RestoreStock(order, ct);
         order.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return Dto(order);
@@ -222,6 +245,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
                 ? "The customer cancelled this order."
                 : $"An order that is {order.Status} cannot be changed to {status}.");
         order.Status = status;
+        if (status == MerchantOrderStatus.Rejected) await RestoreStock(order, ct);
         order.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         var customer = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == order.CustomerId, ct);

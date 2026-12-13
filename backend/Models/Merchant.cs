@@ -32,6 +32,8 @@ public class MerchantListing
     public Guid? CategoryId { get; set; }
     public ProductCategory? Category { get; set; }
     public bool IsPublished { get; set; }
+    // Null keeps existing listings available without quantity tracking.
+    public int? Stock { get; set; }
     public bool ShowInSlideshow { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

@@ -2,7 +2,7 @@
 
 Prepared after the [frontend audit](../frontend/AUDIT.md), 16 November 2026. This is a plan for the next implementation phase; endpoints marked proposed do not exist yet.
 
-Update: merchant publishing, homepage banners and SQL-backed account snapshot synchronization have since been implemented. Signed-in Food/Express/account demo state persists through `GET/PATCH /api/account-data`, with public store reviews and a shared-storage diagnostic endpoint. Express Phase 1 now has additive `ParcelDeliveries`/`DeliveryStops` tables and a server-priced delivery API. The current Express customer pages still use the demo store; frontend integration, road pricing, merchant courier UI and tracking remain in Phases 2–4. See [shared setup](../SHARED_SETUP.md).
+Update: merchant publishing, homepage banners and SQL-backed account snapshot synchronization have since been implemented. Signed-in Food/Express/account demo state persists through `GET/PATCH /api/account-data`, with public store reviews and a shared-storage diagnostic endpoint. Express Phase 1 now has additive `ParcelDeliveries`/`DeliveryStops` tables and a server-priced delivery API. The customer and courier screens now support quotes, bookings, status updates, PIN confirmation and GPS sharing. Road-based fare pricing remains future work. See [shared setup](../SHARED_SETUP.md).
 
 ## Keep the existing stack
 
@@ -38,7 +38,7 @@ Do not reset the existing database or regenerate `InitialCreate`. Add new migrat
 |---|---|---|
 | Auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET/PATCH /api/auth/me` (own profile name) | Decide session refresh/logout requirements |
 | Ride | `/api/rides`, `/api/rides/mine`, `/api/rides/{id}`, `/api/rides/{id}/status` | Fare quotes, supported vehicle type, durable reviewed/payment state |
-| Express | Phase 1: quote, create, mine, details, cancel, courier inbox/claim/status/stop/COD/location endpoints | Frontend adapter and customer/courier interfaces in Phases 2–4 |
+| Express | Phase 1: quote, create, mine, details, cancel, courier inbox/claim/status/stop/COD/location endpoints | Road-based pricing and proof photos |
 | Food catalogue | None | `GET /api/stores`, `GET /api/stores/{slug}`, `GET /api/stores/{slug}/items` |
 | Food orders | None | `POST /api/orders/quote`, `POST /api/orders`, `GET /api/orders/mine`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/status` |
 | Food reviews | None | `GET /api/stores/{slug}/reviews`, `POST /api/orders/{id}/review` |
@@ -66,7 +66,7 @@ Use `decimal` with explicit precision for currency/weight; UTC timestamps and st
 
 The demo form stores landmark indexes (`pickupPlace`, `dropoffPlace`). These indexes are frontend implementation details: translate them into named locations and latitude/longitude before sending a real API request. Sender/recipient each need a name, phone and full street address. The backend validates parcel size/weight and computes the charge; it never trusts a client-supplied fare or status.
 
-A Phase 1 quote response includes a distance/fare breakdown and five-minute display expiry; booking recalculates the price instead of trusting or referencing a quote ID. A unique booking request key remains future work. The API exposes server status/timestamps, while the current customer history still uses a demo timer until its adapter is replaced. Road-route pricing, courier proof, and recipient tracking are separate phases.
+A Phase 1 quote response includes a distance/fare breakdown and five-minute display expiry; booking recalculates the price instead of trusting or referencing a quote ID. A unique booking request key remains future work. New parcel history uses the API. Only older demo records still use a timer. Road-route pricing, courier proof, and recipient tracking are separate phases.
 
 Food uses the same pattern: submit store/item IDs, quantities, valid option IDs, address, payment method, promo and tip; receive server-calculated totals. Store and wallet updates must complete within a transaction. Payment APIs remain simulated until a payment provider is explicitly integrated.
 

@@ -60,4 +60,5 @@ public class MerchantOrderItem
     public string Title { get; set; } = "";
     public decimal UnitPrice { get; set; }
     public int Quantity { get; set; }
+    public bool StockReserved { get; set; }
 }

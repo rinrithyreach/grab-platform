@@ -99,7 +99,9 @@ export default function RideMap({ from, to, label, rider, driver, trackingPhase,
     import("leaflet").then((L) => {
       if (cancelled || !el.current || map.current) return;
       setNow(Date.now());
-      const m = L.map(el.current, { scrollWheelZoom: false });
+      // A completed trip can unmount the map immediately after a GPS update.
+      // Leaflet's delayed zoom callback otherwise reads the removed map pane.
+      const m = L.map(el.current, { scrollWheelZoom: false, zoomAnimation: !tracking });
       map.current = m;
       layer.current = L.layerGroup().addTo(m);
       m.on("dragstart", () => { following.current = false; setFollow(false); });
@@ -129,7 +131,7 @@ export default function RideMap({ from, to, label, rider, driver, trackingPhase,
       tiles.addTo(m);
 
       // Keep tiles filling the box when the page layout changes size.
-      observer = new ResizeObserver(() => m.invalidateSize());
+      observer = new ResizeObserver(() => { if (!cancelled) m.invalidateSize(); });
       observer.observe(el.current);
       el.current.dispatchEvent(new Event("map-ready"));
     }).catch(() => { if (!cancelled) setStatus("failed"); });

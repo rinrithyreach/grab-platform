@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Grab.Api.Data;
 using Grab.Api.DTOs;
 using Grab.Api.Middleware;
@@ -8,7 +9,7 @@ namespace Grab.Api.Services;
 
 public class DeliveryService(GrabDbContext db, PlatformSettingsService platform, AdminAccessService access)
 {
-    private static ParcelDeliveryDto Dto(ParcelDelivery delivery) => new(
+    private static ParcelDeliveryDto Dto(ParcelDelivery delivery, bool sender = false) => new(
         delivery.Id, delivery.CustomerId, delivery.CourierMerchantId,
         delivery.CourierMerchant?.BusinessName, delivery.CourierMerchant?.ContactPhone,
         delivery.ServiceType, delivery.VehicleType, delivery.Status, delivery.PaymentMethod, delivery.InsuranceTier,
@@ -16,7 +17,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         delivery.ScheduledPickupAt, delivery.Stops.OrderBy(x => x.Position).Select(x => new DeliveryStopDto(
             x.Id, x.Position, x.RecipientName, x.RecipientPhone, x.Address, x.Latitude, x.Longitude,
             x.Description, x.ParcelSize, x.WeightKg, x.CodAmount, x.CodCollected, x.CodPaidOut,
-            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason)).ToList(),
+            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason, x.DeliveryPin != null, sender ? x.DeliveryPin : null)).ToList(),
         delivery.BaseFare, delivery.DistanceFare, delivery.VehicleFare, delivery.SizeFare,
         delivery.ExtraStopFare, delivery.InsuranceFare, delivery.CodFee, delivery.TotalFare,
         delivery.CodAmount, delivery.DistanceKm, delivery.PricingMode,
@@ -94,11 +95,12 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
                 ParcelSize = stop.ParcelSize,
                 WeightKg = stop.WeightKg,
                 CodAmount = stop.CodAmount,
+                DeliveryPin = request.RequireDeliveryPin ? RandomNumberGenerator.GetInt32(100000, 1000000).ToString() : null,
             }).ToList(),
         };
         db.ParcelDeliveries.Add(delivery);
         await db.SaveChangesAsync(ct);
-        return Dto(delivery);
+        return Dto(delivery, sender: true);
     }
 
     public async Task<List<ParcelDeliveryDto>> Mine(Guid customerId, int page, CancellationToken ct)
@@ -107,7 +109,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         var rows = await Details().AsNoTracking().Where(x => x.CustomerId == customerId)
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Skip((page - 1) * 50).Take(50).ToListAsync(ct);
-        return rows.Select(Dto).ToList();
+        return rows.Select(d => Dto(d, sender: true)).ToList();
     }
 
     public async Task<ParcelDeliveryDto> Get(Guid userId, Role role, Guid id, CancellationToken ct)
@@ -119,7 +121,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
             && delivery.CourierMerchant.Service == MerchantServiceKind.GrabExpress;
         if (role != Role.Admin && delivery.CustomerId != userId && !courierOwns)
             throw new ApiException(404, "Delivery not found.");
-        return Dto(delivery);
+        return Dto(delivery, sender: delivery.CustomerId == userId);
     }
 
     public async Task<ParcelDeliveryDto> Cancel(Guid customerId, Guid id, CancellationToken ct)
@@ -129,6 +131,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         if (delivery.Status is not (ParcelDeliveryStatus.Pending or ParcelDeliveryStatus.Scheduled or ParcelDeliveryStatus.Accepted))
             throw new ApiException(409, "A delivery cannot be cancelled after pickup.");
         delivery.Status = ParcelDeliveryStatus.Cancelled;
+        foreach (var stop in delivery.Stops) stop.DeliveryPin = null;
         delivery.CancelledAt = delivery.UpdatedAt = DateTimeOffset.UtcNow;
         ClearLocation(delivery);
         await db.SaveChangesAsync(ct);
@@ -197,7 +200,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
     }
 
     public async Task<ParcelDeliveryDto> UpdateStop(Guid userId, Guid id, Guid stopId, DeliveryStopStatus status,
-        string? failureReason, CancellationToken ct)
+        string? failureReason, string? deliveryPin, CancellationToken ct)
     {
         var courier = await Courier(userId, ct);
         var delivery = await Details().SingleOrDefaultAsync(x => x.Id == id && x.CourierMerchantId == courier.Id, ct)
@@ -211,10 +214,13 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
             throw new ApiException(409, "Finish earlier drop-off stops first.");
         if (status == DeliveryStopStatus.Delivered && stop.CodAmount > 0 && !stop.CodCollected)
             throw new ApiException(409, "Confirm cash on delivery collection before marking this stop delivered.");
+        if (status == DeliveryStopStatus.Delivered && stop.DeliveryPin != null && stop.DeliveryPin != deliveryPin)
+            throw new ApiException(409, "Ask the recipient for the correct six-digit delivery PIN.");
         var reason = failureReason?.Trim();
         if (status == DeliveryStopStatus.Failed && (reason?.Length is not (>= 3 and <= 300) || reason.Any(char.IsControl)))
             throw new ApiException(400, "Enter a failure reason of 3–300 characters.");
         stop.Status = status;
+        stop.DeliveryPin = null;
         stop.FailureReason = status == DeliveryStopStatus.Failed ? reason : null;
         stop.DeliveredAt = status == DeliveryStopStatus.Delivered ? DateTimeOffset.UtcNow : null;
         delivery.UpdatedAt = DateTimeOffset.UtcNow;

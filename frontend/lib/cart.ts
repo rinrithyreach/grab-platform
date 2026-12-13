@@ -139,6 +139,7 @@ export function reorder(order: Order, confirmReplace: (otherStoreName: string) =
  * Returns "ok", "declined" (user kept their other cart) or "limit" (quantity/line limit reached).
  */
 export function addPartnerItem(offer: PartnerOffer, confirmReplace: (otherStoreName: string) => boolean, qty = 1): "ok" | "declined" | "limit" {
+  if (offer.stock != null && offer.stock < qty) return "limit";
   const { cart } = shop.get();
   if (cart.lines.length) {
     if (!confirmReplace(getStore(cart.storeId ?? "")?.name ?? "")) return "declined";

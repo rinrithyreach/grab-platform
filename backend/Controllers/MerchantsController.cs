@@ -29,6 +29,9 @@ public class MerchantsController(MerchantService merchants, IAuthService auth, I
     [Authorize(Roles = "Merchant"), HttpGet("me")]
     public Task<MerchantDashboardDto> Me(CancellationToken ct) => merchants.Dashboard(UserId, ct);
 
+    [Authorize(Roles = "Merchant"), HttpGet("sales")]
+    public Task<MerchantSalesDto> Sales(CancellationToken ct, int days = 7) => merchants.Sales(UserId, days, ct);
+
     [Authorize(Roles = "Merchant"), HttpPatch("me")]
     public Task<MerchantProfileDto> UpdateProfile(MerchantProfileRequest r, CancellationToken ct) => merchants.UpdateProfile(UserId, r, ct);
 

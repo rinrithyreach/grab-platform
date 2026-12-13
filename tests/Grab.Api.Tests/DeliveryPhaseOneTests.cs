@@ -36,6 +36,10 @@ public partial class ApiTests
         Assert.Equal(200m, premium.CodAmount);
         var second = cod with { Address = "Olympic Market, Phnom Penh", Latitude = 11.55, Longitude = 104.91 };
         Assert.Equal(0.50m, DeliveryPricing.Quote(request with { Stops = [cod, second] }, now).ExtraStopFare);
+        Assert.Equal(400, Assert.Throws<ApiException>(() => DeliveryPricing.Quote(request with {
+            Stops = [cod with { ParcelSize = DeliveryParcelSize.Medium, WeightKg = 9m },
+                second with { ParcelSize = DeliveryParcelSize.Small, WeightKg = 2m }]
+        }, now)).Status);
 
         Assert.Equal(400, Assert.Throws<ApiException>(() => DeliveryPricing.Quote(request with {
             Stops = Enumerable.Repeat(cod, 6).ToList()
@@ -104,6 +108,33 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
         Assert.Equal(ParcelDeliveryStatus.Cancelled, (await Read<ParcelDeliveryDto>(cancelled)).Status);
         Assert.Equal(HttpStatusCode.Conflict, (await courier.PostAsync($"/api/deliveries/{delivery.Id}/accept", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_sender_sees_the_pin_and_courier_must_verify_it_at_handoff()
+    {
+        await using var f = new ApiFactory();
+        await f.InitializeDatabase();
+        using var customer = f.CreateClient();
+        using var courier = f.CreateClient();
+        await Register(customer, f.Password);
+        await MerchantAccount(courier, f.Password, MerchantServiceKind.GrabExpress);
+        var delivery = await Read<ParcelDeliveryDto>(await customer.PostAsJsonAsync("/api/deliveries", Parcel() with { RequireDeliveryPin = true }, Json));
+        var stop = Assert.Single(delivery.Stops);
+        Assert.Matches("^[0-9]{6}$", stop.DeliveryPin!);
+        var path = $"/api/deliveries/{delivery.Id}";
+        var accepted = await Read<ParcelDeliveryDto>(await courier.PostAsync(path + "/accept", null));
+        Assert.True(accepted.Stops[0].RequiresPin);
+        Assert.Null(accepted.Stops[0].DeliveryPin);
+        Assert.Null((await Read<ParcelDeliveryDto>(await courier.GetAsync(path))).Stops[0].DeliveryPin);
+        Assert.Equal(stop.DeliveryPin, (await Read<ParcelDeliveryDto>(await customer.GetAsync(path))).Stops[0].DeliveryPin);
+        (await courier.PatchAsJsonAsync(path + "/status", new { status = "PickedUp" })).EnsureSuccessStatusCode();
+        var handoff = path + $"/stops/{stop.Id}/status";
+        Assert.Equal(HttpStatusCode.Conflict, (await courier.PatchAsJsonAsync(handoff, new { status = "Delivered", deliveryPin = "000000" })).StatusCode);
+        (await courier.PatchAsJsonAsync(handoff, new { status = "Delivered", deliveryPin = stop.DeliveryPin })).EnsureSuccessStatusCode();
+        var complete = await Read<ParcelDeliveryDto>(await customer.GetAsync(path));
+        Assert.Equal(ParcelDeliveryStatus.Delivered, complete.Status);
+        Assert.Null(complete.Stops[0].DeliveryPin);
     }
 
     [Fact]

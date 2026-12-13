@@ -72,4 +72,5 @@ public class DeliveryStop
     public DateTimeOffset? DeliveredAt { get; set; }
     public Guid? ProofPhotoId { get; set; }
     public string? FailureReason { get; set; }
+    public string? DeliveryPin { get; set; }
 }

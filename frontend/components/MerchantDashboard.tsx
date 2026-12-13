@@ -13,6 +13,8 @@ import MerchantProfileFields from "./MerchantProfileFields";
 import MerchantOfferCard from "./MerchantOfferCard";
 import RideWorkSchedule from "./RideWorkSchedule";
 import MerchantRideRequests from "./MerchantRideRequests";
+import MerchantSalesPanel from "./MerchantSalesPanel";
+import CourierPanel from "./CourierPanel";
 import MerchantOrders from "./MerchantOrders";
 import { DashboardSkeleton } from "./Skeleton";
 
@@ -69,9 +71,10 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
   profile: MerchantProfile; initial?: MerchantListing; onSaved: (value: MerchantListing) => void; onCancel: () => void;
 }) {
   const { api } = useAuth();
-  const { t } = useT();
+  const { t, pick } = useT();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
+  const [stock, setStock] = useState(initial?.stock?.toString() ?? "");
   const [price, setPrice] = useState(initial?.price.toString() ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? null);
   const [published, setPublished] = useState(initial?.isPublished ?? false);
@@ -105,7 +108,8 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
         uploaded = await api.uploadMerchantImage(file);
         setImage(uploaded); setFile(null); setUploading(false);
       }
-      const saved = await api.saveMerchantListing({ title, description, price: Number(price), categoryId, imageId: uploaded.id, isPublished: published, showInSlideshow: featured }, initial?.id);
+      const saved = await api.saveMerchantListing({ title, description, price: Number(price),
+        stock: stock === "" ? null : Number(stock), originalStock: initial?.stock ?? null, categoryId, imageId: uploaded.id, isPublished: published, showInSlideshow: featured }, initial?.id);
       onSaved(saved); toast(t("merchant.saved"));
     } catch (err) { setError(errorMessage(err, t)); }
     finally { setBusy(false); setUploading(false); }
@@ -118,6 +122,12 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
         <div><label className="label" htmlFor="listing-title">{t("merchant.listingTitle")}</label><input id="listing-title" className="input" required minLength={2} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div><label className="label" htmlFor="listing-description">{t("merchant.listingDescription")}</label><textarea id="listing-description" className="input h-auto min-h-28 py-3" required minLength={10} maxLength={1500} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
         <div><label className="label" htmlFor="listing-price">{t("merchant.price")}</label><input id="listing-price" className="input" type="number" inputMode="decimal" required min="0.01" max="999999.99" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+        <div>
+          <label className="label" htmlFor="listing-stock">{pick("Available quantity", "ចំនួននៅសល់")}</label>
+          <input id="listing-stock" className="input" type="number" min="0" max="1000000000" step="1" inputMode="numeric"
+            placeholder={pick("Unlimited", "មិនកំណត់")} value={stock} onChange={e => setStock(e.target.value)} aria-describedby="stock-help" />
+          <p className="mt-2 text-xs text-muted" id="stock-help">{pick("Leave blank for unlimited stock. Enter 0 to show sold out. Low stock starts at 5 units.", "ទុកទទេសម្រាប់ស្តុកមិនកំណត់។ បញ្ចូល 0 ដើម្បីបង្ហាញថាអស់ស្តុក។ ស្តុកទាបនៅពេលសល់ 5 ឬតិចជាងនេះ។")}</p>
+        </div>
         {profile.service !== "GrabRide" && <CategoryPicker service={profile.service} value={categoryId} onChange={setCategoryId} />}
         <div><label className="label" htmlFor="listing-image">{t("merchant.image")}</label><input id="listing-image" type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} aria-describedby="listing-image-hint" className="block w-full rounded-xl border border-border p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-2 file:font-semibold file:text-brand" /><p id="listing-image-hint" className="mt-2 text-xs text-muted">{t("merchant.imageHint")}</p></div>
         <div className="space-y-3 rounded-xl bg-brand-soft p-4">
@@ -128,19 +138,19 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
         {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         <div className="flex flex-wrap gap-3"><button className="btn-primary">{t(uploading ? "merchant.uploading" : busy ? "merchant.saving" : "merchant.saveListing")}</button><button type="button" className="btn-outline" onClick={onCancel}>{t("merchant.cancel")}</button></div>
       </fieldset></form>
-      <aside><h3 className="font-semibold">{t("merchant.preview")}</h3><p className="mb-4 mt-1 text-xs text-muted">{t("merchant.previewHint")}</p><MerchantOfferCard preview offer={{ id: "preview", title: title || t("merchant.listingTitle"), description: description || t("merchant.listingDescription"), price: Number(price), imageUrl: preview || image.imageUrl, merchant: profile }} /></aside>
+      <aside><h3 className="font-semibold">{t("merchant.preview")}</h3><p className="mb-4 mt-1 text-xs text-muted">{t("merchant.previewHint")}</p><MerchantOfferCard preview offer={{ id: "preview", stock: stock === "" ? null : Number(stock), title: title || t("merchant.listingTitle"), description: description || t("merchant.listingDescription"), price: Number(price), imageUrl: preview || image.imageUrl, merchant: profile }} /></aside>
     </div>
   </section>;
 }
 
 export default function MerchantDashboard() {
   const { api } = useAuth();
-  const { t } = useT();
+  const { t, pick } = useT();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   // Orders first: that is where new customer orders arrive.
-  const [tab, setTab] = useState<"orders" | "listings" | "profile">("orders");
+  const [tab, setTab] = useState<"orders" | "listings" | "profile" | "sales" | "courier">("orders");
   const [pending, setPending] = useState(0);
   const [editor, setEditor] = useState<MerchantListing | "new" | null>(null);
 
@@ -152,13 +162,16 @@ export default function MerchantDashboard() {
   }, [api, t, retry]);
 
   useEffect(() => {
-    if (tab !== "listings" || editor !== null || data?.profile.service === "GrabRide") return;
+    if (editor !== null || !data?.profile.service || tab === "profile" || data.profile.service === "GrabRide") return;
     const ctrl = new AbortController();
     let busy = false;
     const refresh = async () => {
       if (busy) return;
       busy = true;
-      try { setData(await api.merchantDashboard(ctrl.signal)); } catch { /* keep the last successful dashboard */ }
+      try {
+        const latest = await api.merchantDashboard(ctrl.signal);
+        if (!ctrl.signal.aborted) setData(latest);
+      } catch { /* keep the last successful dashboard */ }
       finally { busy = false; }
     };
     const timer = setInterval(() => { if (document.visibilityState !== "hidden") void refresh(); }, 5000);
@@ -179,6 +192,14 @@ export default function MerchantDashboard() {
     <ProfileEditor key={`${data.profile.id}-profile`} initial={data.profile} onSaved={(profile) => setData((previous) => previous ? { ...previous, profile } : previous)} />
   </div>;
 
+  const lowStock = data.listings.filter(l => l.isPublished && l.stock != null && l.stock <= 5);
+  const tabs = [
+    ["orders", t("merchant.orders")],
+    ["listings", t("merchant.listings")],
+    ["sales", pick("Sales", "ការលក់")],
+    ["courier", pick("Parcel requests", "សំណើដឹកកញ្ចប់")],
+    ["profile", t("merchant.profile")],
+  ] as const;
   const publishedCount = data.listings.filter((l) => l.isPublished).length;
   return <div className="mx-auto max-w-6xl px-4 py-8">
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -188,10 +209,22 @@ export default function MerchantDashboard() {
     <div className="mt-7 grid grid-cols-3 gap-3">{([
       ["merchant.total", data.listings.length], ["merchant.published", publishedCount], ["merchant.draft", data.listings.length - publishedCount],
     ] as const).map(([key, count]) => <div key={key} className="card p-4 sm:p-5"><p className="text-xs text-muted sm:text-sm">{t(key)}</p><p className="mt-1 text-3xl font-bold">{count}</p></div>)}</div>
-    <div className="mt-7 flex flex-wrap gap-2 border-b border-border pb-3">{(["orders", "listings", "profile"] as const).map((item) => <button key={item} aria-pressed={tab === item} onClick={() => { setTab(item); setEditor(null); }} className={`${tab === item ? "btn-primary" : "btn-outline"} gap-2 text-sm`}>{t(item === "orders" ? "merchant.orders" : item === "listings" ? "merchant.listings" : "merchant.profile")}{item === "orders" && pending > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-black" aria-label={`${t("merchant.pendingOrders")}: ${pending}`}>{pending}</span>}</button>)}</div>
+    {lowStock.length > 0 && <button type="button" className="mt-4 w-full rounded-xl bg-amber-100 p-3 text-left text-sm font-semibold text-amber-950"
+      onClick={() => { setTab("listings"); setEditor(null); }}>
+      {pick("Low or sold out", "ស្តុកទាប ឬអស់ស្តុក")} ({lowStock.length}) · {lowStock.slice(0, 3).map(l => l.title).join(", ")} →
+    </button>}
+    <div className="mt-7 flex flex-wrap gap-2 border-b border-border pb-3">
+      {tabs.map(([item, label]) => item === "courier" && data.profile.service !== "GrabExpress" ? null :
+        <button key={item} aria-pressed={tab === item} onClick={() => { setTab(item); setEditor(null); }}
+          className={`${tab === item ? "btn-primary" : "btn-outline"} gap-2 text-sm`}>
+          {label}{item === "orders" && pending > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-black" aria-label={`${t("merchant.pendingOrders")}: ${pending}`}>{pending}</span>}
+        </button>)}
+    </div>
     {/* Kept mounted so the new-order count stays live on the other tabs. */}
     <div hidden={tab !== "orders"}><MerchantOrders key={data.profile.id} onPending={setPending} /></div>
-    {tab === "orders" ? null : tab === "profile" ? <ProfileEditor initial={data.profile} onSaved={(profile) => setData({ ...data, profile })} /> : <>
+    {tab === "sales" && <MerchantSalesPanel key={data.profile.id} service={data.profile.service} />}
+    {tab === "courier" && data.profile.service === "GrabExpress" && <CourierPanel key={data.profile.id} />}
+    {tab === "profile" ? <ProfileEditor initial={data.profile} onSaved={(profile) => setData({ ...data, profile })} /> : tab === "listings" && <>
       {editor !== null ? <ListingEditor key={editor === "new" ? "new" : editor.id} profile={data.profile} initial={editor === "new" ? undefined : editor} onCancel={() => setEditor(null)} onSaved={(listing) => {
         setData((previous) => previous ? { ...previous, listings: [listing, ...previous.listings.filter((l) => l.id !== listing.id)] } : previous); setEditor(null);
       }} /> : <>
@@ -199,7 +232,10 @@ export default function MerchantDashboard() {
         {data.listings.length === 0 ? <div className="card mt-5 p-8 text-center"><p className="text-4xl" aria-hidden>🏪</p><p className="mx-auto mt-4 max-w-lg text-muted">{t("merchant.noListings")}</p></div> : <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{data.listings.map((listing) => <article key={listing.id} className="card overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={listing.imageUrl} alt={listing.title} loading="lazy" className="aspect-[16/10] w-full object-cover" />
-          <div className="space-y-3 p-5"><div className="flex flex-wrap gap-2"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${listing.isPublished ? "bg-brand-soft text-brand" : "bg-background text-muted"}`}>{t(listing.isPublished ? "merchant.published" : "merchant.draft")}</span>{listing.isPublished && listing.showInSlideshow && <span className="rounded-full bg-accent/15 px-2 py-1 text-xs">{t("merchant.featured")}</span>}</div><h3 className="break-words font-bold">{listing.title}</h3><p className="line-clamp-2 text-sm text-muted">{listing.description}</p><div className="flex items-center justify-between gap-3"><p className="font-bold">{money(listing.price)}</p><button className="btn-outline h-9 px-4 text-sm" aria-label={`${t("merchant.edit")}: ${listing.title}`} onClick={() => setEditor(listing)}>{t("merchant.edit")}</button></div></div>
+          <div className="space-y-3 p-5"><div className="flex flex-wrap gap-2"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${listing.isPublished ? "bg-brand-soft text-brand" : "bg-background text-muted"}`}>{t(listing.isPublished ? "merchant.published" : "merchant.draft")}</span>{listing.isPublished && listing.showInSlideshow && <span className="rounded-full bg-accent/15 px-2 py-1 text-xs">{t("merchant.featured")}</span>}</div><h3 className="break-words font-bold">{listing.title}</h3>
+            <p className={listing.stock != null && listing.stock <= 5 ? "text-sm font-bold text-amber-700 dark:text-amber-300" : "text-sm text-muted"}>
+              {listing.stock == null ? pick("Unlimited stock", "ស្តុកមិនកំណត់") : listing.stock === 0 ? t("wish.unavailable") : pick(`${listing.stock} available`, `នៅសល់ ${listing.stock}`)}
+            </p><p className="line-clamp-2 text-sm text-muted">{listing.description}</p><div className="flex items-center justify-between gap-3"><p className="font-bold">{money(listing.price)}</p><button className="btn-outline h-9 px-4 text-sm" aria-label={`${t("merchant.edit")}: ${listing.title}`} onClick={() => setEditor(listing)}>{t("merchant.edit")}</button></div></div>
         </article>)}</div>}
       </>}
     </>}

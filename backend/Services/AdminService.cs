@@ -286,7 +286,7 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                 else if (r.Action == "Failed" && delivery.Status is ParcelDeliveryStatus.PickedUp or ParcelDeliveryStatus.InTransit)
                 {
                     foreach (var stop in delivery.Stops.Where(x => x.Status == DeliveryStopStatus.Pending))
-                    { stop.Status = DeliveryStopStatus.Failed; stop.FailureReason = r.Reason.Trim(); }
+                    { stop.Status = DeliveryStopStatus.Failed; stop.FailureReason = r.Reason.Trim(); stop.DeliveryPin = null; }
                     delivery.Status = ParcelDeliveryStatus.Failed;
                     delivery.CompletedAt = delivery.UpdatedAt = DateTimeOffset.UtcNow;
                     delivery.CourierLatitude = delivery.CourierLongitude = delivery.CourierLocationAccuracy = null;

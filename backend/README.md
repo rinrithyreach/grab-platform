@@ -2,7 +2,7 @@
 
 .NET 10 controller API with EF Core SQL Server, Windows Authentication, PasswordHasher, JWT roles, Swagger, and SQL-backed integration tests. Read [frontend analysis/API mapping](FRONTEND_ANALYSIS.md), [API contracts](API_DOCUMENTATION.md), and [database ERD](DATABASE_ERD.md).
 
-The frontend provides Ride, Food and Express customer pages (Express replaces Mart). Authentication, live rides, merchant publishing and the Phase 1 parcel-delivery API use dedicated SQL tables. The current Express customer pages still use their demo store until frontend integration; older signed-in demo records remain in AccountData. See [shared setup](../SHARED_SETUP.md) for multiple PCs/phones, the [frontend audit](../frontend/AUDIT.md), and [implementation plan](IMPLEMENTATION_PLAN.md) for remaining fulfillment work.
+The frontend provides Ride, Food and Express customer pages (Express replaces Mart). Authentication, live rides, merchant publishing and parcel delivery use dedicated SQL tables. The website supports motorcycle courier dispatch, optional GPS sharing and per-stop delivery PINs. Older signed-in demo records remain in AccountData. See the [feature walkthrough](../README.md#try-the-new-features) for merchant stock and sales reporting. See [shared setup](../SHARED_SETUP.md) for multiple PCs/phones, the [frontend audit](../frontend/AUDIT.md), and [implementation plan](IMPLEMENTATION_PLAN.md) for remaining fulfillment work.
 
 Customers can pay merchant orders in US dollars or Khmer riel. Apply the additive `PaymentCurrency` migration (`dotnet ef database update --project backend`): it adds `Currency` (existing orders become `USD`) and `ExchangeRate` (4100 ៛ per $1) to `MerchantOrders`. Prices stay in USD; responses add `currency`, `exchangeRate` and `totalKhr`.
 
@@ -178,6 +178,6 @@ Implemented: secure customer authentication, admin-only driver onboarding, scope
 
 Mocked deliberately: configurable flat USD development fare (default $5); no real route distance, geocoding, ETA, or transport pricing. Payments immediately create SimulatedSucceeded records; no money moves and no card details are collected.
 
-Not implemented: normalized Food/Express fulfillment/dispatch, server-computed Food/Express totals, real wallet/payment processing, durable ride reviewed state in the ride DTO, vehicle-based live pricing, real routing, GPS tracking, password reset, refresh tokens/revocation and production deployment. Merchant publishing and signed-in demo Food/Express/account state are SQL-backed; existing simulations remain simulations. Guest data remains device-local. Cross-device access requires a reachable shared API host, which cloning does not provision automatically.
+The sample catalogue, wallet, payment processing and development ride pricing remain simulations. Merchant product orders, inventory and parcel delivery use dedicated SQL tables. Cross-device access requires a reachable shared API host.
 
 Implementation references: [Microsoft JWT validation](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0), [EF concurrency](https://learn.microsoft.com/en-us/ef/core/saving/concurrency), [EF migrations](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying).

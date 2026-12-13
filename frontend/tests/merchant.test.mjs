@@ -150,6 +150,8 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     "./MerchantProfileFields": fields, "./RideWorkSchedule": await scheduleComponent(),
     "./MerchantRideRequests": dataModule('export default () => null;'),
     "./MerchantOrders": dataModule('export default () => null;'),
+    "./MerchantSalesPanel": dataModule('export default () => null;'),
+    "./CourierPanel": dataModule('export default () => null;'),
     "./MerchantOfferCard": dataModule('export default () => null;'),
     "./Skeleton": skeletonStub,
     "next/link": dataModule(`import { createElement } from "${reactModule}"; export default ({ children, ...props }) => createElement("a", props, children);`),
@@ -208,6 +210,8 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     data = { ...data, profile: { ...data.profile, service, openingHours: "Mon–Sat 7 AM–8 PM" } };
     await mount();
     // Business dashboards open on incoming orders; listing tools are one tab away.
+    assert.ok(container.textContent.includes("Sales"));
+    assert.equal(container.textContent.includes("Parcel requests"), service === "GrabExpress");
     assert.ok([...container.querySelectorAll("button")].some((button) => button.textContent.startsWith("merchant.orders")), `${service} shows its orders tab`);
     await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "merchant.listings").click());
     assert.ok(container.textContent.includes("merchant.newListing"), `${service} keeps listing tools`);

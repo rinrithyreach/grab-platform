@@ -31,6 +31,38 @@ test("guest orders use public endpoints and a private receipt header without pla
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("parcel booking, courier GPS, handoff and merchant sales use the signed-in client", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => { calls.push({ url, ...options }); return Response.json({}); };
+  try {
+    const api = createApiClient("http://localhost:5000");
+    api.restoreSession({ accessToken: "session", expiresAt: new Date(Date.now() + 60000).toISOString(),
+      user: { id: "user", fullName: "Test", role: "Customer", phoneNumber: "012345678" } });
+    const request = { requireDeliveryPin: true, stops: [{ weightKg: 1 }] };
+    await api.quoteParcel(request);
+    await api.bookParcel(request);
+    await api.myParcels(2);
+    await api.cancelParcel("p");
+    await api.courierInbox();
+    await api.acceptParcel("d");
+    await api.moveParcel("d", "PickedUp");
+    await api.updateParcelLocation("d", { latitude: 11.55, longitude: 104.92, accuracy: 5 });
+    await api.updateParcelLocation("d", null);
+    await api.completeStop("d", "s", { status: "Delivered", deliveryPin: "123456" });
+    await api.merchantSales(30);
+    assert.deepEqual(calls.map(c => c.method + " " + c.url.split("/api/")[1]), [
+      "POST deliveries/quote", "POST deliveries", "GET deliveries/mine?page=2", "PATCH deliveries/p/cancel",
+      "GET deliveries/courier/inbox", "POST deliveries/d/accept", "PATCH deliveries/d/status",
+      "PATCH deliveries/d/location", "DELETE deliveries/d/location", "PATCH deliveries/d/stops/s/status",
+      "GET merchants/sales?days=30",
+    ]);
+    assert.ok(calls.every(c => c.headers.Authorization === "Bearer session" && !c.url.includes("123456")));
+    assert.deepEqual(JSON.parse(calls[1].body), request);
+    assert.equal(JSON.parse(calls[9].body).deliveryPin, "123456");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("ride merchant areas load a public page through the configured API", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];

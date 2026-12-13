@@ -84,9 +84,9 @@ public class MerchantService(GrabDbContext db)
         m.OwnerName, m.ContactPhone, m.Email, m.Address, m.City, m.Category, m.Description, m.OpeningHours, m.MotorcycleLicensePlate,
         m.Service == MerchantServiceKind.GrabRide && Enum.TryParse<RideVehicleType>(m.Category, out var type) ? type : null);
     private static MerchantListingDto Listing(MerchantListing l) => new(l.Id, l.Title, l.Description,
-        l.Price, l.ImageId, ImageUrl(l.ImageId), l.IsPublished, l.ShowInSlideshow, l.UpdatedAt, l.CategoryId);
+        l.Price, l.ImageId, ImageUrl(l.ImageId), l.IsPublished, l.ShowInSlideshow, l.UpdatedAt, l.CategoryId, l.Stock);
     private static MerchantOfferDto Offer(MerchantListing l) => new(l.Id, l.Title, l.Description,
-        l.Price, ImageUrl(l.ImageId), PublicProfile(l.Merchant), l.CategoryId);
+        l.Price, ImageUrl(l.ImageId), PublicProfile(l.Merchant), l.CategoryId, l.Stock);
 
     public async Task<MerchantDashboardDto> Dashboard(Guid userId, CancellationToken ct)
     {
@@ -95,6 +95,33 @@ public class MerchantService(GrabDbContext db)
         var listings = await db.MerchantListings.AsNoTracking().Where(x => x.MerchantId == merchant.Id)
             .OrderByDescending(x => x.UpdatedAt).ToListAsync(ct);
         return new(Profile(merchant), listings.Select(Listing).ToList());
+    }
+
+    public async Task<MerchantSalesDto> Sales(Guid userId, int days, CancellationToken ct)
+    {
+        if (days is not (1 or 7 or 30)) throw new ApiException(400, "Choose 1, 7 or 30 days.");
+        var merchant = await Mine(userId, ct);
+        if (merchant.Service == MerchantServiceKind.GrabRide)
+            throw new ApiException(403, "Sales reports are available to product merchants.");
+
+        // Delivered is terminal, so UpdatedAt is the delivery time. Calendar days use Phnom Penh time.
+        var offset = TimeSpan.FromHours(7);
+        var tomorrow = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(offset).Date.AddDays(1), offset);
+        var start = tomorrow.AddDays(-days);
+        var orders = await db.MerchantOrders.AsNoTracking()
+            .Where(o => o.MerchantId == merchant.Id && o.Status == MerchantOrderStatus.Delivered
+                && o.UpdatedAt >= start && o.UpdatedAt < tomorrow)
+            .Select(o => new { o.UpdatedAt, Net = o.Total - o.DeliveryFee, Discounts = o.Discount + o.CodeDiscount,
+                Items = o.Items.Select(i => new { i.ListingId, i.Title, i.Quantity, i.UnitPrice }).ToList() })
+            .ToListAsync(ct);
+        var byDate = orders.ToLookup(o => DateOnly.FromDateTime(o.UpdatedAt.ToOffset(offset).Date));
+        var daily = Enumerable.Range(0, days).Select(i => DateOnly.FromDateTime(start.Date.AddDays(i)))
+            .Select(date => new SalesDay(date, byDate[date].Count(), byDate[date].Sum(o => o.Net))).ToList();
+        var products = orders.OrderByDescending(o => o.UpdatedAt).SelectMany(o => o.Items)
+            .GroupBy(i => i.ListingId)
+            .Select(g => new ProductSales(g.Key, g.First().Title, g.Sum(i => i.Quantity), g.Sum(i => i.UnitPrice * i.Quantity)))
+            .OrderByDescending(p => p.Units).ThenByDescending(p => p.GrossSales).ThenBy(p => p.Title).ToList();
+        return new(daily, products, orders.Sum(o => o.Discounts));
     }
 
     public async Task<MerchantProfileDto> UpdateProfile(Guid userId, MerchantProfileRequest r, CancellationToken ct)
@@ -147,6 +174,16 @@ public class MerchantService(GrabDbContext db)
         if (r.Price is < 0.01m or > 999999.99m || decimal.Round(r.Price, 2) != r.Price)
             throw new ApiException(400, "Enter a USD price between 0.01 and 999999.99 with at most two decimal places.");
         listing.Price = r.Price;
+        if (r.Stock.HasValue || r.OriginalStock.HasValue)
+        {
+            if (listing.Stock != r.OriginalStock)
+                throw new ApiException(409, "Stock changed. Close the editor and reopen the listing to review availability.");
+            if (r.Stock is null && await db.MerchantOrders.AnyAsync(o => o.MerchantId == merchant.Id
+                && (o.Status == MerchantOrderStatus.Pending || o.Status == MerchantOrderStatus.Accepted || o.Status == MerchantOrderStatus.OnTheWay)
+                && o.Items.Any(i => i.ListingId == listing.Id && i.StockReserved), ct))
+                throw new ApiException(409, "Finish open orders for this product before disabling stock tracking.");
+            listing.Stock = r.Stock;
+        }
         await CategoryService.ValidateAssignment(db, r.CategoryId, merchant.Service, ct);
         listing.CategoryId = r.CategoryId;
         listing.ImageId = r.ImageId;

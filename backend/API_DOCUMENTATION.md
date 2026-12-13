@@ -63,7 +63,7 @@ Guest rides (migration `GuestRides`): `Ride.customerId` is `null`; the guest nam
 
 Paged lists return at most 50 records per page, with an empty array at the end; page must be 1–100000. No total-count wrapper. Driver pending queue necessarily contains pickup/destination details for acceptance; other customers cannot see them.
 
-## Parcel delivery API — Phase 1
+## Parcel delivery API
 
 `POST /api/deliveries/quote` and `POST /api/deliveries` accept the same route and parcel fields. Booking additionally requires pickup/recipient names and valid phone numbers, descriptions, and `prohibitedItemsAcknowledged: true`. The quote is an estimate valid for five minutes; booking always recalculates on the server. Client-supplied `status`, `distanceKm`, or fare fields are ignored. Example:
 
@@ -81,7 +81,9 @@ Paged lists return at most 50 records per page, with an empty array at the end; 
 
 Stops stay in the supplied order (one to five). Sizes are `Documents` (up to 0.5 kg), `Small` (3 kg), `Medium` (10 kg), and `Large` (50 kg). Motorcycle accepts up to 10 kg and Medium size, Rickshaw up to 30 kg, and Car up to 50 kg. `SameDay` is motorcycle-only. `Scheduled` requires `scheduledPickupAt` 30 minutes to seven days ahead; display/input times in Cambodia time (UTC+7). Each recipient's COD amount is at most $200. Insurance tiers `Basic`, `Standard`, `Premium` add $0, $0.20, $0.35; coverage limits are demo values to be surfaced in Phase 2.
 
-The current demo tariff uses straight-line distance, not a road quote: Instant $1.50 + $0.45/km, SameDay $1.00 + $0.30/km, Scheduled $1.50 + $0.40/km, plus parcel size, vehicle, $0.50 per extra stop, insurance, and $0.25 per COD stop. The response breaks out each component in USD with `pricingMode: "DemoStraightLineUsd"`. Payment choices are recorded, but no real money moves. Wallet debit/refund and road-route pricing are not yet connected. The existing `/express` and `/deliveries` pages still use the clearly labelled demo store until the frontend phase.
+The current demo tariff uses straight-line distance, not a road quote: Instant $1.50 + $0.45/km, SameDay $1.00 + $0.30/km, Scheduled $1.50 + $0.40/km, plus parcel size, vehicle, $0.50 per extra stop, insurance, and $0.25 per COD stop. The response breaks out each component in USD with `pricingMode: "DemoStraightLineUsd"`. Payment choices are recorded, but no real money moves. Wallet debit/refund and road-route pricing are not yet connected. The Express shop links to `/express/send`. New bookings appear in `/deliveries`, separate from previous demo records.
+
+New bookings from the website set `requireDeliveryPin` to true. The API generates a separate six-digit PIN for each stop. Only the customer who created the booking receives the PIN in a stop’s `deliveryPin` field. The courier sees `requiresPin` and submits `{ "status": "Delivered", "deliveryPin": "123456" }` to the stop status endpoint at handoff. A wrong PIN returns 409. The endpoint allows eight updates per minute per stop. Completion, failure or cancellation clears the corresponding PIN. Older clients and existing deliveries without PINs remain supported.
 
 Only the owner, assigned courier, or Admin can read the full delivery. Pending courier offers exclude sender/recipient phones and parcel descriptions. Existing GrabExpress merchant profiles have no registered vehicle, so they can accept motorcycle deliveries only until courier registration is upgraded. Claims are protected by rowversion and a filtered unique active-courier index. Customer cancellation is free before pickup and releases the courier's slot. After pickup, the courier updates stops in order; COD collection must be confirmed before a COD stop can be delivered. Courier GPS is visible in authorized delivery details only while the job is active. Proof photos and recipient tracking links are reserved for later phases.
 
@@ -204,6 +206,7 @@ GrabRide registration and profile PATCH also accept `openingHours` for the weekl
 |---|---|---|
 | `POST /api/merchants/register` | Public, auth rate limit | 201 AuthResponse, hashed password and SQL-backed profile |
 | `POST /api/merchants/login` | Public, auth rate limit | AuthResponse; phone/password body; non-merchant account returns 403 |
+| `GET /api/merchants/sales?days=7` | GrabFood or GrabExpress merchant | Own delivered product sales for 1, 7 or 30 calendar days |
 | `GET /api/merchants/me` | Merchant | `{ profile, listings }`, including own drafts |
 | `PATCH /api/merchants/me` | Merchant | Save the full business profile; other accounts cannot target a profile ID |
 | `GET /api/merchants/ride-requests` | GrabRide Merchant | `{ requests: [{ ride, customerName }], activeRide: { ride, customerName } \| null }`. Returns at most 25 pending, unclaimed requests that this merchant has not declined; an assigned active ride takes priority. Other merchant services return 403. |
@@ -260,6 +263,14 @@ Create/update listing body:
 ```
 
 Prices are USD, 0.01–999999.99 with at most two decimal places. Clear `isPublished` to hide a listing from public feeds, storefronts and banners while retaining it in the dashboard. Clear `showInSlideshow` to keep a published listing on service pages without featuring it in the homepage slideshow. Banner links point to `/partners/{merchantId}`. Public profiles omit owner name, user ID, sign-in phone and password/hash; they include only the explicit public business contact details. These offers support direct merchant enquiries, separate from the existing demo food checkout and ride/Express booking flows.
+
+### Inventory and sales
+
+A listing's `stock` is an optional integer. Blank or null means unlimited. A published listing at zero remains visible but cannot be ordered. For an edit, send the value read from the listing as `originalStock` and the desired available quantity as `stock`. For example, `"originalStock": 4, "stock": 12` restocks a listing that still has four units available. Send a null stock with the original quantity to disable tracking after all reservations close. Omitting both fields leaves existing inventory unchanged.
+
+Quotes check available quantities. Checkout reserves tracked units in the same database transaction as the order. Customer or guest cancellation and merchant or admin rejection restore reserved units once. Concurrent stock changes can return HTTP 409. Refresh the listing or cart before retrying.
+
+The sales endpoint returns `days` (date, orders, netSales), `products` (listingId, title, units, grossSales), and `discounts` in USD. Dates use delivery time in Phnom Penh, including today. Net sales exclude delivery fees and subtract discounts. Product totals use order-time prices before discounts. Only delivered shop orders count.
 
 ## Merchant product orders
 

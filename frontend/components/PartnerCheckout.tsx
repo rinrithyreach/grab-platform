@@ -181,7 +181,7 @@ export default function PartnerCheckout() {
               <div className="flex shrink-0 items-center gap-2">
                 <button type="button" onClick={() => setPartnerQty(l.listingId, l.qty - 1)} aria-label={`${t("store.decrease")}: ${merchantProductTitle(l.title, lang)}`} className={qtyBtn}>−</button>
                 <span className="w-5 text-center font-semibold">{l.qty}</span>
-                <button type="button" onClick={() => setPartnerQty(l.listingId, l.qty + 1)} disabled={l.qty >= MAX_PARTNER_QTY} aria-label={`${t("store.increase")}: ${merchantProductTitle(l.title, lang)}`} className={qtyBtn}>+</button>
+                <button type="button" onClick={() => setPartnerQty(l.listingId, l.qty + 1)} disabled={l.qty >= Math.min(MAX_PARTNER_QTY, l.stock ?? MAX_PARTNER_QTY)} aria-label={`${t("store.increase")}: ${merchantProductTitle(l.title, lang)}`} className={qtyBtn}>+</button>
               </div>
               <p className="w-16 shrink-0 text-right font-semibold">{money(l.price * l.qty)}</p>
             </li>

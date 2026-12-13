@@ -285,6 +285,23 @@ test("partner products share the one-store cart rule with food, respect limits a
   } finally { globalThis.window = previous; }
 });
 
+test("tracked partner stock limits additions and sold-out products leave the cart", async () => {
+  const previous = globalThis.window;
+  globalThis.window = browser();
+  try {
+    const partner = await loadLib("partner-cart", "local-store", "brand");
+    const item = { id: "rice", stock: 2, price: 3, title: "Rice", imageUrl: "", merchant: { id: "one", businessName: "Shop" } };
+    assert.equal(partner.putPartnerItem(item, 2), true);
+    assert.equal(partner.putPartnerItem(item), false);
+    partner.setPartnerQty(item.id, 3);
+    assert.equal(partner.partnerCart().lines[0].qty, 2);
+    assert.equal(partner.refreshPartnerCart("one", "Shop", [{ ...item, stock: 0 }]), 1);
+    assert.equal(partner.partnerCart().lines.length, 0);
+    assert.equal(partner.putPartnerItem({ ...item, stock: 0 }), false);
+    assert.equal(partner.putPartnerItem({ ...item, stock: null }, 50), true);
+  } finally { globalThis.window = previous; }
+});
+
 test("order again never empties the current cart when the old dishes are no longer sold", async () => {
   const previous = globalThis.window;
   globalThis.window = browser();
