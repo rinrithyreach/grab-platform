@@ -64,6 +64,8 @@ public partial class ApiTests
         SignIn(merchant, await Read<AuthResponse>(response));
         var saved = (await Read<MerchantDashboardDto>(await merchant.GetAsync("/api/merchants/me"))).Profile;
         Assert.Equal(profile.Address, saved.Address);
+        Assert.Equal(11.5564, saved.PickupLatitude);
+        Assert.Equal(104.9282, saved.PickupLongitude);
         Assert.Equal(profile.OpeningHours, saved.OpeningHours);
         Assert.Equal("Food", saved.Category);
 

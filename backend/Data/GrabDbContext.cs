@@ -52,7 +52,7 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         foreach (var entry in ChangeTracker.Entries().Where(x => x.State == EntityState.Modified).ToList())
         {
             if (entry.Entity is MerchantOrder o && o.CustomerId is Guid buyer && entry.Property(nameof(o.Status)).IsModified)
-                PushNotices.Add(new PushNotice { UserId=buyer,Title=$"Order · {o.Status}",Path="/orders" });
+                PushNotices.Add(new PushNotice { UserId=buyer,Title=o.Expired ? "Restaurant did not respond · Order cancelled" : $"Order · {o.Status}",Path="/orders" });
             if (entry.Entity is Ride r && r.CustomerId is Guid rider && entry.Property(nameof(r.Status)).IsModified)
                 PushNotices.Add(new PushNotice { UserId=rider,Title=r.Expired ? "Ride request expired" : $"Ride · {r.Status}",Path="/rides" });
             if (entry.Entity is ParcelDelivery p && entry.Property(nameof(p.Status)).IsModified)
@@ -215,6 +215,8 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<MerchantListing>().ToTable(t => t.HasCheckConstraint("CK_MerchantListings_Stock", "[Stock] >= 0"));
         b.Entity<MerchantListing>().ToTable(t => t.HasCheckConstraint("CK_MerchantListings_Price", "[Price] > 0"));
         b.Entity<MerchantImage>().HasOne<Merchant>().WithMany().HasForeignKey(x => x.MerchantId).OnDelete(DeleteBehavior.Restrict);
+        // Parcel photos must never pass through public listing or gallery queries.
+        b.Entity<MerchantImage>().HasQueryFilter(x => !x.IsDeliveryProof);
         b.Entity<MerchantImage>().Property(x => x.ContentType).HasMaxLength(30);
         b.Entity<MerchantOrder>().HasOne<User>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MerchantOrder>().HasOne(x => x.Merchant).WithMany().HasForeignKey(x => x.MerchantId).OnDelete(DeleteBehavior.Restrict);
@@ -230,6 +232,8 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<MerchantOrder>().Property(x => x.GuestPhone).HasMaxLength(16);
         b.Entity<MerchantOrder>().Property(x => x.GuestTokenHash).HasMaxLength(64);
         b.Entity<MerchantOrder>().Property(x => x.DeliveryAddress).HasMaxLength(300);
+        b.Entity<MerchantOrder>().Property(x => x.DeliveryPin).HasMaxLength(6);
+        b.Entity<MerchantOrder>().HasIndex(x => new { x.Status, x.CreatedAt });
         b.Entity<MerchantOrder>().Property(x => x.Note).HasMaxLength(500);
         b.Entity<MerchantOrder>().Property(x => x.Subtotal).HasPrecision(12, 2);
         b.Entity<MerchantOrder>().Property(x => x.DeliveryFee).HasPrecision(12, 2);

@@ -35,7 +35,7 @@ export const partnerCart = () => store.get();
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-/** Item count and money totals. Same flat delivery fee the API charges. */
+/** Item count and money totals. Checkout replaces the default fee with the server quote for the selected point. */
 export function partnerTotals(cart: PartnerCart) {
   const count = cart.lines.reduce((n, l) => n + l.qty, 0);
   const subtotal = round(cart.lines.reduce((sum, l) => sum + l.price * l.qty, 0));

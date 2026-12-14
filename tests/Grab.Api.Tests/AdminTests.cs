@@ -122,8 +122,14 @@ public partial class ApiTests
         Assert.Single(await Read<List<BannerDto>>(await guest.GetAsync("/api/banners")));
         Assert.Equal(order.Total, Assert.Single(await Read<List<MerchantOrderDto>>(await customer.GetAsync("/api/orders/mine"))).Total);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/admin/orders/{order.Id}/actions", new AdminActionRequest("Delivered", "Cannot skip fulfillment"))).StatusCode);
-        foreach (var status in new[] { "Accepted", "OnTheWay", "Delivered" })
-            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/admin/orders/{order.Id}/actions", new AdminActionRequest(status, "Support fulfillment update"))).StatusCode);
+        var actions = $"/api/admin/orders/{order.Id}/actions";
+        foreach (var status in new[] { "Accepted", "OnTheWay" })
+        {
+            if (status == "OnTheWay") await Success(merchant.PostAsync($"/api/merchants/orders/{order.Id}/ready", null));
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(actions, new AdminActionRequest(status, "Support fulfillment update"))).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(actions, new AdminActionRequest("Delivered", "Cannot bypass PIN"))).StatusCode);
+        await Success(merchant.PostAsJsonAsync($"/api/merchants/orders/{order.Id}/status", new { status = "Delivered", order.DeliveryPin }));
         Assert.Equal(MerchantOrderStatus.Delivered, Assert.Single(await Read<List<MerchantOrderDto>>(await customer.GetAsync("/api/orders/mine"))).Status);
         Assert.Equal(HttpStatusCode.OK, (await admin.PatchAsJsonAsync($"/api/admin/users/{merchantAccount.User.Id}", new AdminUserRequest("Merchant Owner", Role.Merchant, false, "Temporarily suspend merchant"), Json)).StatusCode);
         Assert.Empty(await Read<List<MerchantOfferDto>>(await guest.GetAsync("/api/merchants/offers")));

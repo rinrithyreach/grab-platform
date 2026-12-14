@@ -41,6 +41,9 @@ export function adminActions(section: AdminResource, row: AdminRecord): { value:
   if (section === "rides" && ["Pending", "Accepted", "InProgress"].includes(status)) return [{ value: "Cancelled", label: "Cancel ride" }];
   if (section === "orders" || section === "express") {
     const next: Record<string, { value: string; label: string }> = { Pending: { value: "Accepted", label: "Accept order" }, Accepted: { value: "OnTheWay", label: "Mark on the way" }, OnTheWay: { value: "Delivered", label: "Mark delivered" } };
+    if (section === "orders" && row.driverId) return [];
+    if ((status === "Accepted" && row.estimatedReadyAt && !row.readyAt) || (status === "OnTheWay" && row.requiresPin))
+      return [{ value: "Rejected", label: "Cancel order" }];
     return next[status] ? [next[status], { value: "Rejected", label: status === "Pending" ? "Reject order" : "Cancel order" }] : [];
   }
   if (section === "deliveries") {

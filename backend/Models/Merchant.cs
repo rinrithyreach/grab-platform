@@ -14,6 +14,8 @@ public class Merchant
     public string ContactPhone { get; set; } = "";
     public string? Email { get; set; }
     public string Address { get; set; } = "";
+    public double? PickupLatitude { get; set; }
+    public double? PickupLongitude { get; set; }
     public string City { get; set; } = "";
     public string Category { get; set; } = "";
     public string Description { get; set; } = "";
@@ -49,5 +51,6 @@ public class MerchantImage
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid MerchantId { get; set; }
     public string ContentType { get; set; } = "";
+    public bool IsDeliveryProof { get; set; }
     public byte[] Data { get; set; } = [];
 }

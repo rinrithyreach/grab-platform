@@ -2,11 +2,37 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ParcelDelivery } from "@/lib/api";
-import { errorMessage } from "@/lib/auth";
+import { errorMessage, useAuth } from "@/lib/auth";
 import { money } from "@/lib/brand";
 import { useT } from "@/lib/i18n";
 import { refreshWhileVisible } from "@/lib/visible-refresh";
 import RideMap from "./RideMap";
+
+function ProofPhoto({ deliveryId, photoId }: { deliveryId: string; photoId: string }) {
+  const { api } = useAuth();
+  const { t, pick } = useT();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function toggle() {
+    if (url) { setUrl(""); return; }
+    setBusy(true); setError("");
+    try {
+      const photo = await api.read<{ url: string }>("deliveries/" + deliveryId + "/proof/" + photoId);
+      setUrl(photo.url);
+    } catch (err) { setError(errorMessage(err, t)); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-2">
+    <button type="button" className="font-medium text-brand underline" disabled={busy} aria-expanded={!!url} onClick={toggle}>
+      {url ? pick("Hide photo", "លាក់រូបថត") : pick("View proof photo", "មើលរូបថតបញ្ជាក់")}
+    </button>
+    {error && <p role="alert" className="text-red-600">{error}</p>}
+    {/* The authenticated API returns an inline image, never a public file URL. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {url && <img className="mt-2 max-h-72 max-w-full rounded-xl object-contain" src={url} alt={pick("Parcel handoff", "ការប្រគល់កញ្ចប់")} />}
+  </div>;
+}
 
 // Ignore polls started before a mutation. Keep the most recent successful view during a retry.
 export function useParcelFeed<T>(read: (signal: AbortSignal) => Promise<T>) {
@@ -65,11 +91,13 @@ export default function ParcelDetails({ parcel, courier = false }: { parcel: Par
     <div className="border-l-2 border-brand pl-4 text-sm">
       <p className="font-bold">{t("express.sender")} · {parcel.pickupName}</p>
       <p>{parcel.pickupAddress}</p>
+      {parcel.pickupProofPhotoId && <ProofPhoto deliveryId={parcel.id} photoId={parcel.pickupProofPhotoId} />}
       <a className="text-brand underline" href={`tel:${parcel.pickupPhone}`}>{parcel.pickupPhone}</a>
     </div>
     {parcel.stops.map((s, i) => <div key={s.id} className="border-l-2 border-border pl-4 text-sm">
       <p className="font-bold">{t("express.recipient")} {i + 1} · {s.recipientName}</p>
       <p>{s.address}</p>
+      {s.proofPhotoId && <ProofPhoto deliveryId={parcel.id} photoId={s.proofPhotoId} />}
       <a className="text-brand underline" href={`tel:${s.recipientPhone}`}>{s.recipientPhone}</a>
       <p className="mt-1 text-muted">{s.description} · {s.weightKg} kg</p>
       {s.codAmount>0 && <p className="font-semibold">COD · {money(s.codAmount)} · {s.codReturned ? pick("Cash returned","បានប្រគល់ប្រាក់ត្រឡប់") : s.codPaidOut ? pick("Paid to sender","បានបង់ជូនអ្នកផ្ញើ") : s.codCollected ? pick("Collected","បានប្រមូល") : pick("Uncollected","មិនទាន់ប្រមូល")}</p>}

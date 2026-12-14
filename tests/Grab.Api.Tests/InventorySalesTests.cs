@@ -65,8 +65,7 @@ public partial class ApiTests
         var order = OrderFor(store.Id, (item.Id, 3));
         var placed = await Read<MerchantOrderDto>(await customer.PostAsJsonAsync("/api/orders", order, Json));
         (await customer.PostAsJsonAsync("/api/orders", order, Json)).EnsureSuccessStatusCode();
-        foreach (var status in new[] { MerchantOrderStatus.Accepted, MerchantOrderStatus.OnTheWay, MerchantOrderStatus.Delivered })
-            (await merchant.PostAsJsonAsync($"/api/merchants/orders/{placed.Id}/status", new OrderStatusRequest(status), Json)).EnsureSuccessStatusCode();
+        await FulfillFood(merchant, placed);
         Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync("/api/merchants/sales")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await merchant.GetAsync("/api/merchants/sales?days=99")).StatusCode);
         Assert.Empty((await Read<MerchantSalesDto>(await other.GetAsync("/api/merchants/sales"))).Products);

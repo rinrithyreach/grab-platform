@@ -1,6 +1,10 @@
 "use client";
 
+import ScheduledPickup from "@/components/ScheduledPickup";
+import { useNow } from "@/lib/clock";
+
 import { useEffect, useState } from "react";
+import { DeliveryPin, DropOffLink, FoodProgress } from "@/components/FoodProgress";
 import Link from "next/link";
 import { useAuth, errorMessage } from "@/lib/auth";
 import { useT } from "@/lib/i18n";
@@ -23,8 +27,10 @@ export default function DriverPage() {
 }
 
 function Jobs() {
+  const now = useNow();
   const { api } = useAuth();
   const { t, pick } = useT();
+  const [pins, setPins] = useState<Record<string, string>>({});
   const [data,setData] = useState<DriverJobs>();
   const [error,setError] = useState("");
   const [loadError,setLoadError] = useState("");
@@ -54,11 +60,12 @@ function Jobs() {
       {!data.food.length && !data.rides.length && <p className="card p-5">{pick("No jobs right now. This list refreshes automatically.","មិនមានការងារឥឡូវនេះ។ បញ្ជីនេះធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ។")}</p>}
       {data.rides.map(r => <article key={r.id} className="card space-y-3 p-5">
         <p className="font-bold text-brand">GrabRide · {r.vehicleType} · {money(r.fare)}</p>
+        <ScheduledPickup ride={r} />
         <p>{r.pickupLocation} → {r.destination}</p>
         {data.rider?.rideId === r.id && <p>{data.rider.name} {data.rider.phone && <a className="text-brand underline" href={`tel:${data.rider.phone}`}>{data.rider.phone}</a>}</p>}
         {r.status !== "Pending" && <MerchantRideNavigation ride={r} />}
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed"))}>
+          <button className="btn-primary" disabled={busy || (r.status === "Accepted" && !!r.scheduledFor && Date.parse(r.scheduledFor) > now)} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed"))}>
             {r.status === "Pending" ? pick("Accept ride","ទទួលការធ្វើដំណើរ") : r.status === "Accepted" ? pick("Start ride","ចាប់ផ្ដើមដំណើរ") : pick("Complete ride","បញ្ចប់ដំណើរ")}</button>
           {r.status === "Accepted" && <button className="btn-outline" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,"Cancelled"))}>{t("rides.cancel")}</button>}
         </div>
@@ -66,6 +73,8 @@ function Jobs() {
       {data.food.map(o => <article key={o.id} className="card space-y-3 p-5">
         <p className="font-bold text-brand">GrabFood · {o.merchant} · {money(o.deliveryFee)}</p>
         <p>{o.pickup}{o.assigned && <> → {o.address} {o.phone && <a className="text-brand underline" href={`tel:${o.phone}`}>{o.phone}</a>}</>}</p>
+        <FoodProgress order={o} />
+        <DropOffLink lat={o.latitude} lng={o.longitude} />
         {o.assigned && <p className="font-semibold">{o.cashDue > 0
           ? pick("Collect cash", "ប្រមូលសាច់ប្រាក់") + " · " + formatPaid(o.cashDue, o.currency, o.exchangeRate)
           : pick("No cash due", "មិនចាំបាច់ប្រមូលសាច់ប្រាក់")}</p>}
@@ -75,7 +84,15 @@ function Jobs() {
           if (reason) void act(()=>api.post("driver-jobs/"+o.id+"/issue",{reason}));
         }}>{o.status==="Accepted" ? pick("Release job","បោះបង់ការងារ") : pick("Report failed delivery","រាយការណ៍ការដឹកបរាជ័យ")}</button>}
         {o.assigned && !o.issue && o.status === "OnTheWay" && <RideLocationSharing orderId={o.id} />}
-        <button className="btn-primary" disabled={busy || !!o.issue} onClick={() => act(() => api.foodJob(o.id,!o.assigned ? "claim" : o.status === "Accepted" ? "pickup" : "deliver"))}>
+        {o.assigned && !o.issue && o.status === "OnTheWay" && o.requiresPin &&
+          <DeliveryPin value={pins[o.id] ?? ""} onChange={pin => setPins({ ...pins, [o.id]: pin })} />}
+        <button className="btn-primary" disabled={busy || !!o.issue ||
+          (o.assigned && o.status === "Accepted" && !!o.estimatedReadyAt && !o.readyAt) ||
+          (o.status === "OnTheWay" && o.requiresPin && pins[o.id]?.length !== 6)}
+          onClick={() => act(async () => {
+            await api.foodJob(o.id, !o.assigned ? "claim" : o.status === "Accepted" ? "pickup" : "deliver", pins[o.id]);
+            setPins(current => ({ ...current, [o.id]: "" }));
+          })}>
           {!o.assigned ? pick("Accept delivery","ទទួលការដឹក") : o.status === "Accepted" ? pick("Confirm pickup","បញ្ជាក់ការទទួល") : pick("Mark delivered","បានដឹកជូន")}</button>
       </article>)}
     </>}

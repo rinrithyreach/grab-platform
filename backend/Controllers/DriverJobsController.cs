@@ -44,13 +44,15 @@ public sealed class DriverJobsController(GrabDbContext db) : ApiControllerBase
             .Where(o => (o.DriverId == driver.Id && (o.Status == MerchantOrderStatus.Accepted || o.Status == MerchantOrderStatus.OnTheWay))
                 || (driver.IsAvailable && o.DriverRequested && o.DriverId == null && o.Status == MerchantOrderStatus.Accepted))
             .OrderBy(o => o.CreatedAt).Take(50)
-            .Select(o => new { o.Id, o.Status, o.DeliveryFee, issue = o.DriverId == driver.Id ? o.DeliveryIssue : null, merchant = o.Merchant.BusinessName, pickup = o.Merchant.Address,
+            .Select(o => new { o.Id, o.Status, o.DeliveryFee, o.EstimatedReadyAt, o.ReadyAt, o.EstimatedDeliveryAt,
+                requiresPin = o.DeliveryPin != null, o.DistanceKm,
+                latitude = o.DriverId == driver.Id ? o.DeliveryLatitude : null, longitude = o.DriverId == driver.Id ? o.DeliveryLongitude : null, issue = o.DriverId == driver.Id ? o.DeliveryIssue : null, merchant = o.Merchant.BusinessName, pickup = o.Merchant.Address,
                 assigned = o.DriverId == driver.Id, address = o.DriverId == driver.Id ? o.DeliveryAddress : null,
                 cashDue = o.DriverId == driver.Id && o.PaymentMethod == OrderPaymentMethod.Cash ? o.Total : 0,
                 o.Currency, o.ExchangeRate,
                 phone = o.DriverId == driver.Id ? o.GuestPhone ?? db.Users.Where(u => u.Id == o.CustomerId).Select(u => u.PhoneNumber).FirstOrDefault() : null }).ToListAsync(ct);
         var vehicle = DriverService.Vehicle(driver.VehicleType);
-        var rides = await db.Rides.AsNoTracking()
+        var rides = await db.Rides.AsNoTracking().InDispatchWindow(DateTimeOffset.UtcNow)
             .Where(r => (r.DriverId == driver.Id && (r.Status == RideStatus.Accepted || r.Status == RideStatus.InProgress))
                 || (driver.IsAvailable && r.Status == RideStatus.Pending && r.VehicleType == vehicle))
             .OrderBy(r => r.CreatedAt).Take(50).ToListAsync(ct);
@@ -65,7 +67,9 @@ public sealed class DriverJobsController(GrabDbContext db) : ApiControllerBase
     }
 
     [HttpPost("{id:guid}/{actionName:regex(^(claim|pickup|deliver)$)}"), Authorize(Roles = "Driver")]
-    public async Task<object> Move(Guid id, string actionName, CancellationToken ct)
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("food-handoff")]
+    public async Task<object> Move(Guid id, string actionName, CancellationToken ct,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeliveryConfirmation? confirmation = null)
     {
         var driver = await Driver(ct);
         var order = await db.MerchantOrders.SingleOrDefaultAsync(o => o.Id == id && o.Merchant.Service == MerchantServiceKind.GrabFood, ct)
@@ -78,9 +82,10 @@ public sealed class DriverJobsController(GrabDbContext db) : ApiControllerBase
             driver.IsAvailable = false;
         }
         else if (actionName == "pickup" && order.DriverId == driver.Id && order.Status == MerchantOrderStatus.Accepted)
-            order.Status = MerchantOrderStatus.OnTheWay;
+            FoodDelivery.PickUp(order);
         else if (actionName == "deliver" && order.DriverId == driver.Id && order.Status == MerchantOrderStatus.OnTheWay && order.DeliveryIssue == null)
         {
+            FoodDelivery.Confirm(order, confirmation?.DeliveryPin);
             order.Status = MerchantOrderStatus.Delivered;
             await Accounting.Complete(db, order, ct);
             driver.IsAvailable = true;

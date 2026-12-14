@@ -72,7 +72,7 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                         CustomerPhone = x.GuestPhone ?? db.Users.Where(u => u.Id == x.CustomerId).Select(u => u.PhoneNumber).FirstOrDefault(),
                         IsGuest = x.CustomerId == null,
                         x.DriverId, x.MerchantId, MerchantName = x.Merchant == null ? null : x.Merchant.BusinessName,
-                        x.PickupLocation, x.Destination, x.VehicleType, x.Fare, x.Status, x.CreatedAt, x.CompletedAt }), page, ct);
+                        x.PickupLocation, x.Destination, x.VehicleType, x.Fare, x.ScheduledFor, x.Status, x.CreatedAt, x.CompletedAt }), page, ct);
             // "orders" lists GrabFood orders; "express" lists GrabExpress shop orders. Both are merchant orders.
             case "orders" or "express":
                 var orderService = resource == "express" ? MerchantServiceKind.GrabExpress : MerchantServiceKind.GrabFood;
@@ -87,7 +87,8 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                         CustomerPhone = x.GuestPhone ?? db.Users.Where(u => u.Id == x.CustomerId).Select(u => u.PhoneNumber).FirstOrDefault(),
                         IsGuest = x.CustomerId == null,
                         x.MerchantId, MerchantName = x.Merchant.BusinessName, x.DeliveryAddress, x.Note, x.Status, x.PaymentMethod, x.Currency,
-                        x.Subtotal, x.DeliveryFee, x.Total, x.CreatedAt, x.UpdatedAt,
+                        x.Subtotal, x.DeliveryFee, x.Total, x.CreatedAt, x.UpdatedAt, x.EstimatedReadyAt, x.ReadyAt,
+                        x.EstimatedDeliveryAt, x.DistanceKm, x.Expired, x.DriverId, RequiresPin = x.DeliveryPin != null,
                         Items = x.Items.Select(i => new { i.Title, i.Quantity, i.UnitPrice }).ToList() }), page, ct);
             case "deliveries":
                 return await Page(db.ParcelDeliveries.AsNoTracking()

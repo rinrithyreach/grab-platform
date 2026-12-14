@@ -1,6 +1,6 @@
 # Grab platform walkthrough
 
-Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply both `PlatformOperations` and `FulfillmentAndGrowth`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
+Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `FoodHandoffAndScheduledRides`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
 
 For a demonstration, use separate browser profiles for the customer, merchant, driver and administrator. Start with merchant approval in step 5 and use the development payment mode in step 4.
 
@@ -29,7 +29,7 @@ New rides use straight-line distance and the selected vehicle. The server calcul
 ## 3. Dispatch and tracking
 
 1. Use the admin driver section to onboard a separate customer account with no bookings, wallet balance or pending top-ups. Sign in again as that user to open `/driver`. The dashboard shows matching ride requests, food delivery requests and gross totals for completed work. Accepting a ride reveals the rider’s phone number until the assignment ends.
-2. Accept a GrabFood order as the restaurant and request a driver. The driver claims the job, confirms pickup, optionally shares location and marks it delivered. The delivery address and contact appear after assignment. Cash orders show the amount to collect.
+2. Accept a GrabFood order as the restaurant and request a driver. The driver claims the job. The restaurant marks the food ready, then the driver confirms pickup, optionally shares location and enters the customer’s PIN at delivery. The delivery address and contact appear after assignment. Cash orders show the amount to collect.
 3. Keep the driver page open and grant browser location permission on HTTPS or localhost. The customer can follow the latest shared point in **Orders**. Ending the delivery clears the location.
 4. GrabExpress couriers receive in-app alerts for new requests. Customers receive updates on parcel and stop progress. The site polls while open. First load records the current state to avoid replaying old alerts.
 
@@ -64,7 +64,7 @@ The server builds a five-minute individual dynamic KHQR and checks the [Bakong t
 ## 6. Booking retries and dispatch problems
 
 - The web client sends a unique request ID on checkout, ride and parcel booking, guest checkout and top-up creation. For up to 24 hours, a retry with the same ID and input returns the previous receipt. A new, confirmed checkout creates a separate order. Keep API data protection keys available across restarts so the API can read protected receipts.
-- Pending ride requests expire after 15 minutes. The API checks periodically and blocks late acceptance. The customer sees **Expired** in the ride history.
+- Immediate ride requests expire after 15 minutes. The API checks periodically and blocks late acceptance. The customer sees **Expired** in the ride history.
 - Before food pickup, a driver can release the job and another driver can claim it. The merchant or an administrator can initiate reassignment in **Food orders**.
 - After pickup, a driver can report a failed delivery. The store or administrator confirms the return once the food is back. The store can request another driver or reject the order to restore the stock and refund a wallet payment. The driver is released when the return is confirmed.
 - In admin **Reviews**, moderate store, product and merchant ride feedback with a reason. Hidden reviews are omitted from public averages and comments.
@@ -97,3 +97,21 @@ In **Store availability**, pause ordering until a Phnom Penh date and time, or c
 - **Enable push** requests permission for that browser over HTTPS or localhost. Order, ride and parcel status updates, new merchant orders and chat notifications are queued by the API. The service worker opens the relevant page. The user can disable alerts in the same screen.
 - For stable push across restarts, supply a VAPID key pair and contact URI through API secrets `Push:PublicKey`, `Push:PrivateKey` and `Push:Subject`. Keep the private key on the API host. Development generates temporary keys when configuration is absent. Re-enable push after restarting a development server with temporary keys. Other environments require configuration. Actual delivery depends on browser and provider support.
 - Customers can open `/rewards` and share an invitation code privately. A new customer can enter one code before their first partner order. Both receive 25 points on the first qualifying delivery. Customers earn one point per whole USD of merchandise after discounts. At partner checkout, 100 points buy a $1 discount on eligible merchandise. Cancellation restores redeemed points. An approved full refund reverses the related points, including referral bonuses. A reversal can make the points balance negative if rewards have already been spent.
+
+## 11. Food handoff, parcel photos and scheduled rides
+
+### GrabFood
+
+1. Open **Store availability** in an approved restaurant dashboard. Set the pickup point using a landmark, coordinates or device location and save. A GPS address already saved in the profile works automatically. A restaurant without coordinates keeps the $1.50 default fee. Sample restaurants retain their existing demo flow.
+2. Add a published restaurant product to the cart. Enter the address and use device location, a landmark or coordinates to set the delivery point. Check the distance, fee and estimated arrival. The demo charges $1 plus $0.30 per straight-line kilometre before promotions. It estimates 20 minutes for preparation and three minutes per kilometre for travel, with at least five minutes for travel. Stores without a pickup point use 15 minutes of travel time.
+3. In **Orders**, choose the preparation time and accept. Request a driver or deliver the order yourself. Mark the food ready before pickup. The customer's **Orders** page shows preparation progress, pickup readiness and the estimated arrival in Phnom Penh time. Scheduled orders open for dispatch and pickup 30 minutes before delivery.
+4. Once the food is on the way, the customer sees a six-digit PIN. Share it only at handoff. The driver or self-delivering restaurant enters it to finish the order.
+5. To try expiry, leave a new immediate order pending for 15 minutes with the API running. The periodic worker cancels it, releases stock and returns any wallet payment and redeemed points. For scheduled food, the response deadline is the later of 15 minutes after ordering and 15 minutes before delivery. Older pending orders from before the migration are excluded from automatic cancellation.
+
+### GrabExpress
+
+An assigned courier can attach a JPG, PNG or WebP up to 2 MB when confirming pickup and each successful drop-off. Existing PIN and cash collection steps still apply. In **My deliveries**, choose **View proof photo** under the corresponding pickup or stop. Access is limited to the sender and assigned courier.
+
+### GrabRide
+
+On **Ride**, choose a pickup time 30 minutes to seven days ahead in Phnom Penh time. Guests and signed-in customers can schedule. Leave the field empty for immediate pickup. Driver matching opens 15 minutes before pickup. Drivers and ride merchants can accept during that window and start at the scheduled time. Pending requests expire 15 minutes after pickup. A booking does not guarantee a driver.

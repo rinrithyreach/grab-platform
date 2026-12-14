@@ -182,13 +182,16 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         return Dto(delivery);
     }
 
-    public async Task<ParcelDeliveryDto> CourierStatus(Guid userId, Guid id, ParcelDeliveryStatus status, CancellationToken ct)
+    public async Task<ParcelDeliveryDto> CourierStatus(Guid userId, Guid id, ParcelDeliveryStatus status, CancellationToken ct, IFormFile? photo = null)
     {
         var courier = await Courier(userId, ct);
         var delivery = await Details().SingleOrDefaultAsync(x => x.Id == id && x.CourierMerchantId == courier.Id, ct)
             ?? throw new ApiException(404, "Delivery not found.");
         if (delivery.Status == ParcelDeliveryStatus.Accepted && status == ParcelDeliveryStatus.PickedUp)
+        {
+            if (photo != null) delivery.PickupProofPhotoId = await AddProof(courier.Id, photo, ct);
             delivery.PickedUpAt = DateTimeOffset.UtcNow;
+        }
         else if (delivery.Status != ParcelDeliveryStatus.PickedUp || status != ParcelDeliveryStatus.InTransit)
             throw new ApiException(409, "Invalid courier status transition.");
         delivery.Status = status;
@@ -198,7 +201,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
     }
 
     public async Task<ParcelDeliveryDto> UpdateStop(Guid userId, Guid id, Guid stopId, DeliveryStopStatus status,
-        string? failureReason, string? deliveryPin, CancellationToken ct)
+        string? failureReason, string? deliveryPin, CancellationToken ct, IFormFile? photo = null)
     {
         var courier = await Courier(userId, ct);
         var delivery = await Details().SingleOrDefaultAsync(x => x.Id == id && x.CourierMerchantId == courier.Id, ct)
@@ -217,6 +220,8 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         var reason = failureReason?.Trim();
         if (status == DeliveryStopStatus.Failed && (reason?.Length is not (>= 3 and <= 300) || reason.Any(char.IsControl)))
             throw new ApiException(400, "Enter a failure reason of 3–300 characters.");
+        if (photo != null && status == DeliveryStopStatus.Delivered)
+            stop.ProofPhotoId = await AddProof(courier.Id, photo, ct);
         stop.Status = status;
         stop.DeliveryPin = null;
         stop.FailureReason = status == DeliveryStopStatus.Failed ? reason : null;
@@ -231,6 +236,27 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         }
         await db.SaveChangesAsync(ct);
         return Dto(delivery);
+    }
+
+    // Save the photo and the handoff in the same transaction, after PIN and COD checks.
+    private async Task<Guid> AddProof(Guid courierId, IFormFile file, CancellationToken ct)
+    {
+        var image = await MerchantService.ReadImage(courierId, file, ct);
+        image.IsDeliveryProof = true;
+        db.MerchantImages.Add(image);
+        return image.Id;
+    }
+
+    public async Task<object> Proof(Guid userId, Guid id, Guid photoId, CancellationToken ct)
+    {
+        var allowed = await db.ParcelDeliveries.AnyAsync(d => d.Id == id &&
+            (d.CustomerId == userId || d.CourierMerchant != null && d.CourierMerchant.UserId == userId) &&
+            (d.PickupProofPhotoId == photoId || d.Stops.Any(s => s.ProofPhotoId == photoId)), ct);
+        if (!allowed) throw new ApiException(404, "Photo not found.");
+        var photo = await db.MerchantImages.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(i => i.IsDeliveryProof && i.Id == photoId, ct)
+            ?? throw new ApiException(404, "Photo not found.");
+        return new { url = $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Data)}" };
     }
 
     public async Task<ParcelDeliveryDto> ConfirmCod(Guid userId, Guid id, Guid stopId, bool paidOut, CancellationToken ct)

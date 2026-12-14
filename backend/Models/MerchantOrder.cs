@@ -40,6 +40,14 @@ public class MerchantOrder
     public Guid? WalletId { get; set; }
     public RefundRequest? Refund { get; set; }
     public DateTimeOffset? ScheduledFor { get; set; }
+    public double? DeliveryLatitude { get; set; }
+    public double? DeliveryLongitude { get; set; }
+    public double? DistanceKm { get; set; }
+    public DateTimeOffset? EstimatedReadyAt { get; set; }
+    public DateTimeOffset? ReadyAt { get; set; }
+    public DateTimeOffset? EstimatedDeliveryAt { get; set; }
+    public string? DeliveryPin { get; set; }
+    public bool Expired { get; set; }
     public string? DeliveryIssue { get; set; }
     public int PointsSpent { get; set; }
     public int PointsEarned { get; set; }

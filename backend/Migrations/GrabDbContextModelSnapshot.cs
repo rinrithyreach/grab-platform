@@ -576,6 +576,12 @@ namespace Grab.Api.Migrations
                     b.Property<DateTimeOffset?>("PausedUntil")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<double?>("PickupLatitude")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("PickupLongitude")
+                        .HasColumnType("float");
+
                     b.Property<string>("Service")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -661,6 +667,9 @@ namespace Grab.Api.Migrations
                     b.Property<byte[]>("Data")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
+
+                    b.Property<bool>("IsDeliveryProof")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("MerchantId")
                         .HasColumnType("uniqueidentifier");
@@ -769,9 +778,22 @@ namespace Grab.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<double?>("DeliveryLatitude")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("DeliveryLongitude")
+                        .HasColumnType("float");
+
+                    b.Property<string>("DeliveryPin")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
                     b.Property<decimal>("Discount")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
+
+                    b.Property<double?>("DistanceKm")
+                        .HasColumnType("float");
 
                     b.Property<Guid?>("DriverId")
                         .HasColumnType("uniqueidentifier");
@@ -788,9 +810,18 @@ namespace Grab.Api.Migrations
                     b.Property<DateTimeOffset?>("DriverUpdatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("EstimatedDeliveryAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("EstimatedReadyAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<decimal>("ExchangeRate")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
+
+                    b.Property<bool>("Expired")
+                        .HasColumnType("bit");
 
                     b.Property<string>("GuestName")
                         .HasMaxLength(120)
@@ -826,6 +857,9 @@ namespace Grab.Api.Migrations
                     b.Property<string>("PromoCode")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("ReadyAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("ScheduledFor")
                         .HasColumnType("datetimeoffset");
@@ -864,6 +898,8 @@ namespace Grab.Api.Migrations
                     b.HasIndex("CustomerId", "CreatedAt");
 
                     b.HasIndex("MerchantId", "Status");
+
+                    b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("MerchantOrders", t =>
                         {
@@ -1614,6 +1650,9 @@ namespace Grab.Api.Migrations
 
                     b.Property<double>("PickupLongitude")
                         .HasColumnType("float");
+
+                    b.Property<DateTimeOffset?>("ScheduledFor")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Status")
                         .IsRequired()

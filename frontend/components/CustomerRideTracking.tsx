@@ -24,7 +24,7 @@ export default function CustomerRideTracking({ ride, demo = false }: { ride: Rid
     return () => clearInterval(timer);
   }, [active]);
 
-  if (!active) return null;
+  if (!active || (ride.status === "Pending" && ride.scheduledFor && Date.parse(ride.scheduledFor) > now + 15 * 60_000)) return null;
   // Haversine distance is only a proximity indicator, not a road distance or arrival estimate.
   let distance: string | null = null;
   if (location) {

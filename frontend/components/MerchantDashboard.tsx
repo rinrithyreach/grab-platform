@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RestaurantLocation } from "./FoodLocation";
 import { useNow } from "@/lib/clock";
 import { useEffect, useState } from "react";
 import type { MerchantDashboard as Dashboard, MerchantListing, MerchantProfile, MerchantProfileRequest } from "@/lib/api";
@@ -259,10 +260,16 @@ export default function MerchantDashboard() {
         e.preventDefault(); const form=new FormData(e.currentTarget);
         const date=String(form.get("until")||"");
         try {
-          await api.post("merchants/availability",{ pausedUntil:date ? date+":00+07:00" : null,courierVehicle:form.get("vehicle")??"Motorcycle" });
+          await api.post("merchants/availability",{
+            clearPickup: form.has("latitude") && !form.get("latitude") && !form.get("longitude"),
+            ...(form.get("latitude") && form.get("longitude") ? {
+              pickupLatitude: Number(form.get("latitude")), pickupLongitude: Number(form.get("longitude")),
+            } : {}),
+            pausedUntil:date ? date+":00+07:00" : null,courierVehicle:form.get("vehicle")??"Motorcycle" });
           setData(await api.merchantDashboard()); toast(t("merchant.saved"));
         } catch(err){toast(errorMessage(err,t),"error");}
       }}>
+        {data.profile.service === "GrabFood" && <RestaurantLocation key={[data.profile.address, data.profile.pickupLatitude, data.profile.pickupLongitude].join("|")} latitude={data.profile.pickupLatitude} longitude={data.profile.pickupLongitude} />}
         <label className="label">{pick("Pause orders until · Phnom Penh (blank to reopen)","ផ្អាករហូតដល់ · ម៉ោងភ្នំពេញ")}
           <input className="input mt-1" type="datetime-local" name="until" defaultValue={data.profile.pausedUntil && Date.parse(data.profile.pausedUntil)>now?new Date(Date.parse(data.profile.pausedUntil)+25200000).toISOString().slice(0,16):""}/></label>
         {data.profile.service==="GrabExpress" && <label className="label">{pick("Courier vehicle","យានដឹកជញ្ជូន")}

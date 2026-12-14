@@ -19,7 +19,7 @@ public record BookRideRequest(
     [property: JsonRequired] [Range(-90, 90)] double DestinationLatitude,
     [property: JsonRequired] [Range(-180, 180)] double DestinationLongitude,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    [EnumDataType(typeof(RideVehicleType))] RideVehicleType VehicleType = RideVehicleType.Motorcycle);
+    [EnumDataType(typeof(RideVehicleType))] RideVehicleType VehicleType = RideVehicleType.Motorcycle, DateTimeOffset? ScheduledFor = null);
 /// <summary>Book without an account: the driver needs a name and a phone number to reach the rider.</summary>
 public record GuestRideRequest([Required] BookRideRequest Ride,
     [Required, StringLength(120, MinimumLength = 2)] string ContactName,
@@ -40,7 +40,7 @@ public record ReviewRequest(Guid RideId, [Range(1, 5)] int Rating, [StringLength
 public record RideDto(Guid Id, Guid? CustomerId, Guid? DriverId, string PickupLocation, string Destination,
     double PickupLatitude, double PickupLongitude, double DestinationLatitude, double DestinationLongitude,
     decimal Fare, string PricingMode, RideStatus Status, DateTimeOffset CreatedAt, DateTimeOffset? CompletedAt,
-    Guid? MerchantId, string? MerchantName, RideDriverLocationDto? DriverLocation, RideVehicleType VehicleType, bool Reviewed = false, bool Expired = false);
+    Guid? MerchantId, string? MerchantName, RideDriverLocationDto? DriverLocation, RideVehicleType VehicleType, bool Reviewed = false, bool Expired = false, DateTimeOffset? ScheduledFor = null);
 public record DriverDto(Guid Id, string FullName, string VehicleType, string? VehiclePlate, bool IsAvailable,
     double? CurrentLatitude, double? CurrentLongitude);
 public record PaymentDto(Guid Id, Guid RideId, decimal Amount, string PaymentMethod, string Status, DateTimeOffset CreatedAt);
@@ -55,7 +55,7 @@ public static class Mapping
         r.Fare, r.DistancePriced ? "VehicleDistanceUSD" : "DevelopmentMockFlatFareUSD", r.Status, r.CreatedAt, r.CompletedAt, r.MerchantId, r.Merchant?.BusinessName,
         r.Status is RideStatus.Accepted or RideStatus.InProgress && r.DriverLatitude is double lat
             && r.DriverLongitude is double lng && r.DriverLocationUpdatedAt is DateTimeOffset updated
-            ? new(lat, lng, r.DriverLocationAccuracy, updated) : null, r.VehicleType, Expired: r.Expired);
+            ? new(lat, lng, r.DriverLocationAccuracy, updated) : null, r.VehicleType, Expired: r.Expired, ScheduledFor: r.ScheduledFor);
     public static PaymentDto Dto(this Payment p) => new(p.Id, p.RideId, p.Amount, p.PaymentMethod, p.Status, p.CreatedAt);
     public static ReviewDto Dto(this Review r) => new(r.Id, r.RideId, r.DriverId, r.Rating, r.Comment);
 }

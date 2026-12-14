@@ -99,6 +99,7 @@ public partial class ApiTests
         await Success(first.PostAsJsonAsync(job+"issue",new {reason="Unable to pick up"}));
         Assert.Equal(HttpStatusCode.NotFound,(await first.GetAsync(chat)).StatusCode);
         await Success(second.PostAsync(job+"claim",null));
+        await Success(seller.PostAsync($"/api/merchants/orders/{order.Id}/ready",null));
         await Success(second.PostAsync(job+"pickup",null));
         await Success(second.PostAsJsonAsync(job+"issue",new {reason="Customer unavailable"}));
         Assert.Equal(HttpStatusCode.Conflict,(await second.PostAsync(job+"deliver",null)).StatusCode);
@@ -125,8 +126,7 @@ public partial class ApiTests
         await Success(admin.PostAsJsonAsync("/api/admin/finance/rate",new {rate=10}));
         var body=OrderFor(store.Id,(item.Id,1)) with {PaymentMethod=OrderPaymentMethod.Wallet};
         var order=await Read<MerchantOrderDto>(await buyer.PostAsJsonAsync("/api/orders",body,Json));
-        foreach(var status in new[]{"Accepted","OnTheWay","Delivered"})
-            await Success(seller.PostAsJsonAsync($"/api/merchants/orders/{order.Id}/status",new {status}));
+        await FulfillFood(seller, order);
         async Task<int> Points(HttpClient client)=>(await Success(client.GetAsync("/api/rewards"))).GetProperty("points").GetInt32();
         Assert.Equal(125,await Points(buyer));Assert.Equal(25,await Points(friend));
         var next=await Read<MerchantOrderDto>(await buyer.PostAsJsonAsync("/api/orders",body with {UsePoints=true},Json));

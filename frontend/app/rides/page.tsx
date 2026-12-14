@@ -1,5 +1,7 @@
 "use client";
 
+import ScheduledPickup, { RideStatusLabel } from "@/components/ScheduledPickup";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RideStatus } from "@/lib/api";
@@ -175,6 +177,7 @@ function MyRidesContent() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold">{placeName(r.pickupLocation)} → {placeName(r.destination)}</p>
+                  <ScheduledPickup ride={r} />
                   <p className="text-sm text-muted">{new Date(r.createdAt).toLocaleString(dateLocale)}</p>
                   {r.merchantName && <p className="mt-1 text-sm text-brand">{t("ride.acceptedByMerchant", { name: r.merchantName })}</p>}
                   {(r.vehicle || r.vehicleType || (r.driverName && r.status !== "Pending")) && (
@@ -188,7 +191,7 @@ function MyRidesContent() {
                 <div className="text-right">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${BADGE[r.status]}`}>
                     {ACTIVE.includes(r.status) && <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current align-middle" aria-hidden />}
-                    {r.expired ? pick("Expired","ផុតកំណត់") : t(`rides.${r.status}`)}
+                    <RideStatusLabel ride={r} />
                   </span>
                   <p className="mt-1 font-bold">{money(r.fare)}</p>
                 </div>

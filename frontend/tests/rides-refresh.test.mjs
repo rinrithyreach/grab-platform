@@ -45,6 +45,7 @@ test("manual ride refresh responds to clicks and its result wins over an older p
     "@/components/LoginRequired": empty,
     "@/components/BackButton": empty,
     "@/components/DemoModeNotice": empty,
+    "@/components/ScheduledPickup": data('export default () => null; export const RideStatusLabel = ({ride}) => "rides." + ride.status;'),
     "@/components/CustomerRideTracking": empty,
     "@/components/MerchantRideNavigation": empty,
   };

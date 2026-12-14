@@ -60,7 +60,10 @@ public class MerchantOrdersController(OrderService orders) : ApiControllerBase
     [HttpGet]
     public Task<List<MerchantOrderDto>> Inbox(CancellationToken ct, int page = 1) => orders.MerchantOrders(UserId, page, ct);
 
-    [HttpPost("{id:guid}/status")]
+    [HttpPost("{id:guid}/ready")]
+    public Task<MerchantOrderDto> Ready(Guid id, CancellationToken ct) => orders.MarkReady(UserId, id, ct);
+
+    [HttpPost("{id:guid}/status"), EnableRateLimiting("food-handoff")]
     public Task<MerchantOrderDto> UpdateStatus(Guid id, OrderStatusRequest r, CancellationToken ct) =>
-        orders.MerchantUpdate(UserId, id, r.Status, ct);
+        orders.MerchantUpdate(UserId, id, r.Status, ct, r.PreparationMinutes, r.DeliveryPin);
 }

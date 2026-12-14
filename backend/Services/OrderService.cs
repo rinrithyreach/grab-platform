@@ -42,7 +42,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         return text;
     }
 
-    private static MerchantOrderDto Dto(MerchantOrder o, User? customer = null) => new(
+    private static MerchantOrderDto Dto(MerchantOrder o, User? customer = null, bool owner = false) => new(
         o.Id, o.MerchantId, o.Merchant.BusinessName, o.Merchant.Service, o.Status, o.PaymentMethod,
         o.Items.Select(i => new MerchantOrderItemDto(i.ListingId, i.Title, i.UnitPrice, i.Quantity, i.UnitPrice * i.Quantity, i.ChoiceId)).ToList(),
         o.Subtotal, o.DeliveryFee, o.Total, o.DeliveryAddress, o.Note, o.CreatedAt, o.UpdatedAt,
@@ -51,7 +51,9 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         o.Currency, o.ExchangeRate, Currencies.ToKhr(o.Total, o.ExchangeRate), o.DriverRequested, o.DriverId,
         o.Status == MerchantOrderStatus.OnTheWay && o.DriverUpdatedAt is DateTimeOffset at
             && o.DriverLatitude is double lat && o.DriverLongitude is double lng ? new(lat, lng, null, at) : null,
-        o.Refund?.Status, o.Refund?.Response, o.ScheduledFor, customer != null || o.CustomerId == null ? o.DeliveryIssue : null, o.PointsSpent);
+        o.Refund?.Status, o.Refund?.Response, o.ScheduledFor, customer != null || o.CustomerId == null ? o.DeliveryIssue : null, o.PointsSpent,
+        o.DistanceKm, o.EstimatedReadyAt, o.ReadyAt, o.EstimatedDeliveryAt,
+        owner ? o.DeliveryPin : null, o.DeliveryPin != null, o.Expired, o.DeliveryLatitude, o.DeliveryLongitude);
 
     private static void CheckPage(int page)
     {
@@ -65,7 +67,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         db.PushNotices.Add(new PushNotice {UserId=order.Merchant.UserId,Title="New order",Path="/merchant"});
         db.MerchantOrders.Add(order);
         await db.SaveChangesAsync(ct);
-        return Dto(order);
+        return Dto(order, owner: true);
     }
 
     public async Task<GuestOrderResponse> PlaceGuest(GuestOrderRequest r, CancellationToken ct)
@@ -113,6 +115,12 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (r.Currency is { } currency && !Enum.IsDefined(currency)) throw new ApiException(400, "Choose USD or KHR.");
         var address = Address(r.DeliveryAddress); var note = Note(r.Note);
         var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor, reserve: true);
+        FoodDelivery.Price(order, r.DeliveryLatitude, r.DeliveryLongitude);
+        if (order.Merchant.Service == MerchantServiceKind.GrabFood)
+        {
+            order.DeliveryPin = FoodDelivery.NewPin();
+            FoodDelivery.Plan(order, 20, order.CreatedAt);
+        }
         order.PaymentMethod = r.PaymentMethod; order.DeliveryAddress = address; order.Note = note;
         order.Currency = r.Currency ?? PaymentCurrency.USD; order.ExchangeRate = Currencies.KhrPerUsd;
         var quote = await Price(customerId, order, r.PromoCode, r.UsePoints, true, ct);
@@ -126,13 +134,16 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     public async Task<OrderQuoteDto> Quote(Guid? customerId, OrderQuoteRequest r, CancellationToken ct)
     {
         var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor);
+        FoodDelivery.Price(order, r.DeliveryLatitude, r.DeliveryLongitude);
         return await Price(customerId, order, r.PromoCode, r.UsePoints, false, ct);
     }
 
     private async Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, bool usePoints, bool reserve, CancellationToken ct)
     {
         var quote = await promotions.Calculate(customerId, order.MerchantId.ToString(),
-            order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct);
+            order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct, order.DeliveryFee);
+        quote = quote with { DistanceKm = order.DistanceKm, EtaMinutes = order.Merchant.Service == MerchantServiceKind.GrabFood
+            ? 20 + FoodDelivery.TravelMinutes(order) : null };
         if (!usePoints) return quote;
         var member = await db.Members.SingleOrDefaultAsync(x => x.UserId == customerId, ct);
         if (member == null || member.Points < 100 || quote.Total - quote.DeliveryFee < 1)
@@ -200,13 +211,14 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             });
         }
         order.Subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity);
-        order.DeliveryFee = OrderLimits.DeliveryFee;
-        order.Total = order.Subtotal + order.DeliveryFee;
         return order;
     }
 
-    private async Task RestoreStock(MerchantOrder order, CancellationToken ct)
+    private Task RestoreStock(MerchantOrder order, CancellationToken ct) => RestoreStock(db, wallet, order, ct);
+
+    private static async Task RestoreStock(GrabDbContext db, WalletService wallet, MerchantOrder order, CancellationToken ct)
     {
+        order.DeliveryPin = null;
         await wallet.Refund(order, ct);
         await Accounting.Reverse(db, order, ct);
         var variants = order.Items.Where(i => i.StockReserved && i.ChoiceId.HasValue).ToDictionary(i => i.ChoiceId!.Value,i => i.Quantity);
@@ -221,6 +233,27 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         var ids = quantities.Keys.ToList();
         var listings = await db.MerchantListings.Where(l => l.MerchantId == order.MerchantId && ids.Contains(l.Id)).ToListAsync(ct);
         foreach (var listing in listings) listing.Stock += quantities[listing.Id];
+    }
+
+    // Leave pending orders created before preparation tracking untouched.
+    // Scheduled orders keep their reservation until the restaurant has had
+    // fifteen minutes in the half-hour dispatch window to respond.
+    internal static async Task ExpireUnanswered(GrabDbContext db, WalletService wallet, DateTimeOffset now, CancellationToken ct)
+    {
+        var pending = await db.MerchantOrders.Include(o => o.Items).Include(o => o.Merchant)
+            .Where(o => o.Merchant.Service == MerchantServiceKind.GrabFood && o.Status == MerchantOrderStatus.Pending
+                && o.EstimatedReadyAt != null && o.CreatedAt <= now.AddMinutes(-15) && (o.ScheduledFor == null || o.ScheduledFor <= now.AddMinutes(15)))
+            .OrderBy(o => o.CreatedAt).Take(100).ToListAsync(ct);
+        foreach (var order in pending)
+        {
+            order.Status = MerchantOrderStatus.Cancelled;
+            order.Expired = true;
+            order.UpdatedAt = now;
+            await RestoreStock(db, wallet, order, ct);
+        }
+        // A single transaction and the order rowversions protect refunds against
+        // concurrent cancellation or acceptance. The worker retries on conflict.
+        if (pending.Count > 0) await db.SaveChangesAsync(ct);
     }
 
     public async Task<object> History(Guid userId, bool isMerchant, int page, string? search, MerchantOrderStatus? status,
@@ -266,7 +299,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             var ids = rows.Select(o => o.CustomerId).OfType<Guid>().ToList();
             customers = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         }
-        return new { page, pageSize = PageSize, total, pending, orders = rows.Select(o => Dto(o, customers.GetValueOrDefault(o.CustomerId ?? Guid.Empty))) };
+        return new { page, pageSize = PageSize, total, pending, orders = rows.Select(o => Dto(o, customers.GetValueOrDefault(o.CustomerId ?? Guid.Empty), owner: !isMerchant)) };
     }
 
     public async Task<List<MerchantOrderDto>> Mine(Guid customerId, int page, CancellationToken ct)
@@ -275,7 +308,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items).Include(x => x.Refund)
             .Where(x => x.CustomerId == customerId).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Skip((page - 1) * PageSize).Take(PageSize).AsSplitQuery().ToListAsync(ct);
-        return rows.Select(o => Dto(o)).ToList();
+        return rows.Select(o => Dto(o, owner: true)).ToList();
     }
 
     public async Task<MerchantOrderDto> Cancel(Guid customerId, Guid id, CancellationToken ct)
@@ -312,7 +345,24 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         return rows.Select(o => Dto(o, o.CustomerId.HasValue ? customers.GetValueOrDefault(o.CustomerId.Value) : null)).ToList();
     }
 
-    public async Task<MerchantOrderDto> MerchantUpdate(Guid userId, Guid id, MerchantOrderStatus status, CancellationToken ct)
+    public async Task<MerchantOrderDto> MarkReady(Guid userId, Guid id, CancellationToken ct)
+    {
+        var order = await db.MerchantOrders.Include(o => o.Merchant).Include(o => o.Items)
+            .SingleOrDefaultAsync(o => o.Id == id && o.Merchant.UserId == userId && o.Merchant.Service == MerchantServiceKind.GrabFood, ct)
+            ?? throw new ApiException(404, "Food order not found.");
+        var now = DateTimeOffset.UtcNow;
+        if (order.Status != MerchantOrderStatus.Accepted || order.ReadyAt != null || order.ScheduledFor > now.AddMinutes(30))
+            throw new ApiException(409, "Only an accepted order in its pickup window can be marked ready.");
+        order.ReadyAt = order.UpdatedAt = now;
+        FoodDelivery.RefreshArrival(order, now);
+        if (order.CustomerId is Guid buyer)
+            db.PushNotices.Add(new PushNotice { UserId = buyer, Title = "Food ready for pickup", Path = "/orders" });
+        await db.SaveChangesAsync(ct);
+        return Dto(order, await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == order.CustomerId, ct));
+    }
+
+    public async Task<MerchantOrderDto> MerchantUpdate(Guid userId, Guid id, MerchantOrderStatus status, CancellationToken ct,
+        int preparationMinutes = 20, string? deliveryPin = null)
     {
         var merchant = await MyStore(userId, ct);
         var order = await db.MerchantOrders.Include(x => x.Merchant).Include(x => x.Items)
@@ -325,6 +375,20 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
                 : $"An order that is {order.Status} cannot be changed to {status}.");
         if (status is MerchantOrderStatus.OnTheWay or MerchantOrderStatus.Delivered && order.ScheduledFor > DateTimeOffset.UtcNow.AddMinutes(30))
             throw new ApiException(409,"Start delivery within 30 minutes of the scheduled time.");
+        var now = DateTimeOffset.UtcNow;
+        if (merchant.Service == MerchantServiceKind.GrabFood)
+        {
+            if (order.Status == MerchantOrderStatus.Pending && order.EstimatedReadyAt != null && order.CreatedAt <= now.AddMinutes(-15)
+                && !(order.ScheduledFor > now.AddMinutes(15)))
+                throw new ApiException(409, "The restaurant response time has expired.");
+            if (status == MerchantOrderStatus.Accepted)
+            {
+                order.DeliveryPin ??= FoodDelivery.NewPin();
+                FoodDelivery.Plan(order, preparationMinutes, now);
+            }
+            if (status == MerchantOrderStatus.OnTheWay) FoodDelivery.PickUp(order);
+            if (status == MerchantOrderStatus.Delivered) FoodDelivery.Confirm(order, deliveryPin);
+        }
         order.DriverRequested = false;
         order.Status = status;
         if (status == MerchantOrderStatus.Delivered) await Accounting.Complete(db, order, ct);

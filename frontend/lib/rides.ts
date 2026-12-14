@@ -55,10 +55,11 @@ const demoStore = createLocalStore<DemoState>("grab-demo-rides-v1", { rides: [],
 
 function withLiveStatus(r: DemoRide): RideView {
   if (r.cancelled) return { ...r, status: "Cancelled" };
-  const secs = (Date.now() - Date.parse(r.createdAt)) / 1000;
+  const start = Date.parse(r.scheduledFor ?? r.createdAt);
+  const secs = Math.max(0, (Date.now() - start) / 1000);
   const status = [...TIMELINE].reverse().find((s) => secs >= s.after)!.status;
   const completedAt = status === "Completed"
-    ? new Date(Date.parse(r.createdAt) + TIMELINE[TIMELINE.length - 1].after * 1000).toISOString()
+    ? new Date(start + TIMELINE[TIMELINE.length - 1].after * 1000).toISOString()
     : null;
   return { ...r, status, completedAt, driverId: status === "Pending" ? null : r.driverId };
 }

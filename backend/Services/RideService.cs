@@ -8,6 +8,19 @@ using Grab.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Grab.Api.Services;
+internal static class RideDispatch
+{
+    // Immediate bookings are visible for 15 minutes. Scheduled bookings open
+    // 15 minutes before pickup and remain available until 15 minutes after it.
+    internal static IQueryable<Ride> InDispatchWindow(this IQueryable<Ride> rides, DateTimeOffset now) =>
+        rides.Where(r => r.Status != RideStatus.Pending ||
+            ((r.ScheduledFor ?? r.CreatedAt) > now.AddMinutes(-15) &&
+            (r.ScheduledFor == null || r.ScheduledFor <= now.AddMinutes(15))));
+
+    internal static bool Open(Ride ride, DateTimeOffset now) =>
+        (ride.ScheduledFor ?? ride.CreatedAt) > now.AddMinutes(-15) && !(ride.ScheduledFor > now.AddMinutes(15));
+}
+
 public class RideService(GrabDbContext db, PlatformSettingsService platform, AdminAccessService access) : IRideService
 {
     private static RideVehicleType MerchantVehicleType(Merchant merchant) =>
@@ -32,7 +45,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
                 : new { FullName = active.GuestName ?? "Guest", PhoneNumber = active.GuestPhone ?? "" };
             return new([], new(active.Dto(), customer.FullName, customer.PhoneNumber));
         }
-        var pending = await db.Rides.AsNoTracking()
+        var pending = await db.Rides.AsNoTracking().InDispatchWindow(DateTimeOffset.UtcNow)
             .Where(r => r.Status == RideStatus.Pending && r.VehicleType == vehicleType && r.DriverId == null && r.MerchantId == null
                 && !db.RideMerchantResponses.Any(response => response.RideId == r.Id && response.MerchantId == merchant.Id))
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).Take(25)
@@ -50,7 +63,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             if (previous.Accepted == accept) return await MerchantInbox(userId, ct);
             throw new ApiException(409, "You have already responded to this request.");
         }
-        if (ride.CreatedAt <= DateTimeOffset.UtcNow.AddMinutes(-15) || ride.Status != RideStatus.Pending || ride.DriverId is not null || ride.MerchantId is not null)
+        if (!RideDispatch.Open(ride, DateTimeOffset.UtcNow) || ride.Status != RideStatus.Pending || ride.DriverId is not null || ride.MerchantId is not null)
             throw new ApiException(409, "This ride request is no longer available.");
         if (ride.VehicleType != MerchantVehicleType(merchant))
             throw new ApiException(403, "This ride requires a different vehicle type.");
@@ -111,6 +124,9 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
     private async Task<Ride> NewRide(Guid? customerId, BookRideRequest r, CancellationToken ct)
     {
         await platform.RequireService(MerchantServiceKind.GrabRide, ct);
+        var now = DateTimeOffset.UtcNow;
+        if (r.ScheduledFor is DateTimeOffset pickup && (pickup < now.AddMinutes(30) || pickup > now.AddDays(7)))
+            throw new ApiException(400, "Schedule pickup 30 minutes to seven days ahead.");
         if (string.IsNullOrWhiteSpace(r.PickupLocation) || string.IsNullOrWhiteSpace(r.Destination))
             throw new ApiException(400, "Pickup and destination are required.");
         if (!double.IsFinite(r.PickupLatitude) || r.PickupLatitude is < -90 or > 90
@@ -128,7 +144,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             RideVehicleType.Rickshaw => (1.25m, 0.55m),
             _ => (2m, 0.85m)
         };
-        return new Ride { CustomerId = customerId, PickupLocation = r.PickupLocation.Trim(), Destination = r.Destination.Trim(),
+        return new Ride { ScheduledFor = r.ScheduledFor, CustomerId = customerId, PickupLocation = r.PickupLocation.Trim(), Destination = r.Destination.Trim(),
             PickupLatitude = r.PickupLatitude, PickupLongitude = r.PickupLongitude,
             DestinationLatitude = r.DestinationLatitude, DestinationLongitude = r.DestinationLongitude,
             DistancePriced = true, Fare = decimal.Round(start + rate * km, 2, MidpointRounding.AwayFromZero), VehicleType = r.VehicleType };
@@ -142,7 +158,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         {
             var driver = await db.Drivers.SingleOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new ApiException(403, "Driver profile required.");
             var vehicle = DriverService.Vehicle(driver.VehicleType);
-            q = q.Where(x => x.DriverId == driver.Id || (!mine && x.Status == RideStatus.Pending && x.VehicleType == vehicle));
+            q = q.InDispatchWindow(DateTimeOffset.UtcNow).Where(x => x.DriverId == driver.Id || (!mine && x.Status == RideStatus.Pending && x.VehicleType == vehicle));
         }
         if (role == Role.Merchant)
         {
@@ -188,7 +204,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         {
             if (ride.Status == RideStatus.Pending && next == RideStatus.Accepted)
             {
-                if (ride.CreatedAt <= DateTimeOffset.UtcNow.AddMinutes(-15)) throw new ApiException(409,"This request expired.");
+                if (!RideDispatch.Open(ride, DateTimeOffset.UtcNow)) throw new ApiException(409, "This ride is outside the dispatch window.");
                 if (ride.VehicleType != DriverService.Vehicle(driver.VehicleType)) throw new ApiException(403, "This ride requires another vehicle.");
                 if (!driver.IsAvailable) throw new ApiException(409, "Driver is already on a ride.");
                 ride.DriverId = driver.Id;
@@ -222,6 +238,8 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
     /// <summary>Moves an authorized ride to its next status and frees the assigned driver or merchant when it ends.</summary>
     private async Task<RideDto> Apply(Ride ride, RideStatus next, CancellationToken ct)
     {
+        if (next == RideStatus.InProgress && ride.ScheduledFor > DateTimeOffset.UtcNow)
+            throw new ApiException(409, "Wait until the scheduled pickup time to start this ride.");
         if (next is RideStatus.Completed or RideStatus.Cancelled && ride.DriverId.HasValue)
         {
             var assigned = await db.Drivers.SingleAsync(x => x.Id == ride.DriverId, ct);

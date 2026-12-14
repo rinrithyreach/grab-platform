@@ -51,13 +51,14 @@ public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILog
         await db.Submissions.Where(s => s.CreatedAt < now.AddDays(-1)).ExecuteDeleteAsync(ct);
         await db.ChatPosts.Where(p => p.CreatedAt < now.AddDays(-30)).ExecuteDeleteAsync(ct);
         await db.PushNotices.Where(p => p.CreatedAt < now.AddDays(-1) || p.Attempts >= 4).ExecuteDeleteAsync(ct);
-        var pending = await db.Rides.Where(r => r.Status == RideStatus.Pending && r.CreatedAt <= now.AddMinutes(-15)).OrderBy(r => r.CreatedAt).Take(200).ToListAsync(ct);
+        var pending = await db.Rides.Where(r => r.Status == RideStatus.Pending && (r.ScheduledFor ?? r.CreatedAt) <= now.AddMinutes(-15)).OrderBy(r => r.CreatedAt).Take(200).ToListAsync(ct);
         foreach (var r in pending)
         {
             r.Status = RideStatus.Cancelled;
             r.Expired = true;
         }
         await db.SaveChangesAsync(ct);
+        await OrderService.ExpireUnanswered(db, wallet, now, ct);
         await db.WalletTopUps.Where(t => t.Demo && t.Status == "pending" && t.ExpiresAt <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status,"expired"),ct);
         if (wallet.Demo) return;

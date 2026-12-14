@@ -1,5 +1,8 @@
 "use client";
 
+import ScheduledPickup from "@/components/ScheduledPickup";
+import { useNow } from "@/lib/clock";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type MerchantRideInbox, type MerchantRideRequest, type RideStatus } from "@/lib/api";
 import { errorMessage, useAuth } from "@/lib/auth";
@@ -12,6 +15,7 @@ import { ListSkeleton } from "./Skeleton";
 export default function MerchantRideRequests() {
   const { api } = useAuth();
   const { t } = useT();
+  const now = useNow();
   const [inbox, setInbox] = useState<MerchantRideInbox | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -88,6 +92,7 @@ export default function MerchantRideRequests() {
       {request.customerPhone && <a href={`tel:${request.customerPhone}`} className="btn-outline h-9 px-3 text-sm">📞 {request.customerPhone}</a>}
     </div>
     <p className="text-sm font-semibold text-brand">{t("ride.vehicle")}: {t(request.ride.vehicleType === "Motorcycle" ? "ride.moto" : request.ride.vehicleType === "Rickshaw" ? "ride.tuktuk" : "ride.car")}</p>
+    <ScheduledPickup ride={request.ride} />
     <div><p className="text-xs text-muted">{t("ride.pickup")}</p><p className="break-words font-medium">🟢 {request.ride.pickupLocation}</p></div>
     <div><p className="text-xs text-muted">{t("ride.destination")}</p><p className="break-words font-medium">📍 {request.ride.destination}</p></div>
     <p className="text-2xl font-bold text-brand">{money(request.ride.fare)}</p>
@@ -105,7 +110,7 @@ export default function MerchantRideRequests() {
       {route(inbox.activeRide)}
       <MerchantRideNavigation key={inbox.activeRide.ride.id} ride={inbox.activeRide.ride} />
       <div className="mt-5 flex flex-wrap gap-3">
-        {inbox.activeRide.ride.status === "Accepted" && <><button className="btn-primary h-auto min-h-11 py-2" disabled={busy} onClick={() => transition(inbox.activeRide!, "InProgress")}>{t("merchant.rides.start")}</button><button className="btn-outline" disabled={busy} onClick={() => transition(inbox.activeRide!, "Cancelled")}>{t("rides.cancel")}</button></>}
+        {inbox.activeRide.ride.status === "Accepted" && <><button className="btn-primary h-auto min-h-11 py-2" disabled={busy || (!!inbox.activeRide.ride.scheduledFor && Date.parse(inbox.activeRide.ride.scheduledFor) > now)} onClick={() => transition(inbox.activeRide!, "InProgress")}>{t("merchant.rides.start")}</button><button className="btn-outline" disabled={busy} onClick={() => transition(inbox.activeRide!, "Cancelled")}>{t("rides.cancel")}</button></>}
         {inbox.activeRide.ride.status === "InProgress" && <button className="btn-primary" disabled={busy} onClick={() => transition(inbox.activeRide!, "Completed")}>{t("merchant.rides.complete")}</button>}
       </div>
     </div> : inbox && (inbox.requests.length ? <ul className="space-y-2">{inbox.requests.map((request) => <li key={request.ride.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">

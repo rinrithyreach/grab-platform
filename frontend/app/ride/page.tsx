@@ -1,5 +1,6 @@
 "use client";
 
+import { useNow } from "@/lib/clock";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RideMerchantArea, RideVehicleType } from "@/lib/api";
@@ -35,6 +36,9 @@ export default function RidePage() {
   const [dropoff, setDropoff] = useState(1);
   const [mappedPickup, setMappedPickup] = useState<Place | null>(null);
   const [mappedDestination, setMappedDestination] = useState<Place | null>(null);
+  const now = useNow();
+  const [scheduled, setScheduled] = useState("");
+  const scheduledFor = scheduled ? scheduled + ":00+07:00" : undefined;
   const [vehicle, setVehicle] = useState<VehicleId | null>("car");
   const [merchantAvailability, setMerchantAvailability] = useState<{ phase: "loading" | "ready" | "error"; types: RideVehicleType[] }>({ phase: "loading", types: [] });
   const [busy, setBusy] = useState(false);
@@ -69,7 +73,7 @@ export default function RidePage() {
   const pickupOptions = mappedPickup ? [...placeOptions, { value: MAP_LOCATION, label: fromLabel }] : placeOptions;
   const destinationOptions = mappedDestination ? [...placeOptions, { value: MAP_LOCATION, label: toLabel }] : placeOptions;
   const demo = rides?.mode === "demo";
-  const selectedVehicleAvailable = demo || (merchantAvailability.phase === "ready" && vehicle !== null && merchantAvailability.types.includes(rideVehicleType[vehicle]));
+  const selectedVehicleAvailable = vehicle !== null && (!!scheduledFor || demo || (merchantAvailability.phase === "ready" && merchantAvailability.types.includes(rideVehicleType[vehicle])));
   const updateMerchantAvailability = useCallback((areas: RideMerchantArea[] | null, driverTypes: RideVehicleType[] = []) => {
     const types = areas ? [...new Set([...areas.map((area) => area.vehicleType), ...driverTypes])] : [];
     setMerchantAvailability((previous) => {
@@ -77,10 +81,10 @@ export default function RidePage() {
       return previous.phase === phase && previous.types.length === types.length && previous.types.every((type) => types.includes(type))
         ? previous : { phase, types };
     });
-    if (demo) setVehicle((current) => current ?? "car");
+    if (demo || scheduledFor) setVehicle((current) => current ?? "car");
     else if (areas) setVehicle((current) => current && types.includes(rideVehicleType[current])
       ? current : VEHICLES.find((option) => types.includes(rideVehicleType[option.id]))?.id ?? null);
-  }, [demo]);
+  }, [demo, scheduledFor]);
 
   function cancelDetection() {
     locationRequest.current += 1;
@@ -117,6 +121,13 @@ export default function RidePage() {
     e.preventDefault();
     if (!rides || busy || detecting) return;
     if (!vehicle || !selectedVehicleAvailable) { setError(t("ride.vehicleUnavailable")); return; }
+    if (scheduledFor) {
+      const delay = Date.parse(scheduledFor) - now;
+      if (!Number.isFinite(delay) || delay < 30 * 60_000 || delay > 7 * 86_400_000) {
+        setError(pick("Schedule pickup 30 minutes to seven days ahead.", "កំណត់ពេលទទួលចាប់ពី ៣០ នាទី ដល់ ៧ ថ្ងៃខាងមុខ។"));
+        return;
+      }
+    }
     if (sameLocation) { setError(t("ride.same")); return; }
     const contactPhone = normalizePhoneNumber(guestPhone);
     if (guest && (guestNameInvalid || !contactPhone)) {
@@ -133,7 +144,7 @@ export default function RidePage() {
           pickupLocation: from.name, destination: to.name,
           pickupLatitude: from.lat, pickupLongitude: from.lng,
           destinationLatitude: to.lat, destinationLongitude: to.lng,
-          vehicleType: rideVehicleType[vehicle],
+          vehicleType: rideVehicleType[vehicle], scheduledFor,
         }, vehicle, { contactName: guestName.trim(), contactPhone: contactPhone! });
         rememberGuestRide(result.ride.id, result.accessToken);
         setGuestToken(result.accessToken);
@@ -146,7 +157,7 @@ export default function RidePage() {
         pickupLocation: from.name, destination: to.name,
         pickupLatitude: from.lat, pickupLongitude: from.lng,
         destinationLatitude: to.lat, destinationLongitude: to.lng,
-        vehicleType: rideVehicleType[vehicle],
+        vehicleType: rideVehicleType[vehicle], scheduledFor,
       }, vehicle, km);
       setBooked(ride);
       toast(t("ride.requested"));
@@ -174,7 +185,7 @@ export default function RidePage() {
           <div className="card h-96" /><div className="card h-56 lg:h-140" />
         </div>
       ) : booked ? (
-        <RideBookingConfirmation key={booked.id} initial={booked} from={fromLabel} to={toLabel} demo={demo} guestToken={guestToken} onAnother={() => { setBooked(null); setGuestToken(null); }} />
+        <RideBookingConfirmation key={booked.id} initial={booked} from={fromLabel} to={toLabel} demo={demo} guestToken={guestToken} onAnother={() => { setBooked(null); setGuestToken(null); setScheduled(""); }} />
       ) : (
         <form onSubmit={book} className="ride-booking-layout mt-5">
             <aside className="ride-map-panel min-w-0">
@@ -228,7 +239,7 @@ export default function RidePage() {
               <h2 id="ride-vehicle-heading" className="mb-3 text-lg font-bold">{pick("Choose a ride", "ជ្រើសរើសយានជំនិះ")}</h2>
               <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="ride-vehicle-heading">
                 {VEHICLES.map((v) => {
-                  const available = demo || (merchantAvailability.phase === "ready" && merchantAvailability.types.includes(rideVehicleType[v.id]));
+                  const available = !!scheduledFor || demo || (merchantAvailability.phase === "ready" && merchantAvailability.types.includes(rideVehicleType[v.id]));
                   const selected = available && vehicle === v.id;
                   return (
                     <button
@@ -252,10 +263,19 @@ export default function RidePage() {
                   );
                 })}
               </div>
+              <label className="label mt-4 block">{pick("Schedule pickup · Phnom Penh time (optional)", "កំណត់ពេលទទួល · ម៉ោងភ្នំពេញ")}
+                <input type="datetime-local" className="input mt-1" disabled={busy} value={scheduled}
+                  onChange={e => {
+                    setScheduled(e.target.value);
+                    if (e.target.value && !vehicle) setVehicle("car");
+                    setError("");
+                  }} />
+                <span className="mt-1 block text-xs font-normal text-muted">{pick("30 minutes to 7 days ahead. Leave blank to ride now.", "៣០ នាទី ដល់ ៧ ថ្ងៃខាងមុខ។ ទុកទទេដើម្បីជិះឥឡូវ។")}</span>
+              </label>
               {!sameLocation && <p className="mt-2 text-xs text-muted">{pick("Fares use the vehicle type and straight-line distance.", "តម្លៃគិតតាមយានយន្ត និងចម្ងាយត្រង់។")}</p>}
-              {!demo && merchantAvailability.phase === "loading" && <p role="status" className="mt-2 text-sm text-muted">{t("ride.vehicleAvailabilityLoading")}</p>}
-              {!demo && merchantAvailability.phase === "error" && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.vehicleAvailabilityError")}</p>}
-              {!demo && merchantAvailability.phase === "ready" && merchantAvailability.types.length === 0 && <p role="status" className="mt-2 text-sm text-muted">{t("ride.noMerchantAreas")}</p>}
+              {!demo && !scheduledFor && merchantAvailability.phase === "loading" && <p role="status" className="mt-2 text-sm text-muted">{t("ride.vehicleAvailabilityLoading")}</p>}
+              {!demo && !scheduledFor && merchantAvailability.phase === "error" && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.vehicleAvailabilityError")}</p>}
+              {!demo && !scheduledFor && merchantAvailability.phase === "ready" && merchantAvailability.types.length === 0 && <p role="status" className="mt-2 text-sm text-muted">{t("ride.noMerchantAreas")}</p>}
             </section>
 
             {/* Step 3 (guests only): who the driver should call */}
@@ -292,8 +312,8 @@ export default function RidePage() {
                 <span className="font-semibold">{t(selectedVehicle.name)}</span>
                 <span className="flex items-center gap-1.5 text-muted"><Icon name="clock" className="h-4 w-4" />{pick("Approx.", "ប្រហែល")} {t("store.min", { n: etaMin })} · {t("ride.km", { n: km.toFixed(1) })}</span>
               </div>}
-              <button type="submit" className="btn-primary min-h-13 w-full text-base" aria-busy={busy} disabled={busy || detecting || sameLocation || !selectedVehicleAvailable || customerBlocked}>
-                {busy ? t("ride.busy") : vehicle && !sameLocation ? `${t("ride.submit")} · ${money(demoFare(vehicle, km))}` : t("ride.submit")}
+              <button type="submit" className="btn-primary min-h-13 w-full text-base" aria-busy={busy} disabled={busy || detecting || sameLocation || !selectedVehicleAvailable || customerBlocked || !vehicle}>
+                {busy ? t("ride.busy") : vehicle && !sameLocation ? `${scheduledFor ? pick("Schedule ride", "កំណត់ពេលជិះ") : t("ride.submit")} · ${money(demoFare(vehicle, km))}` : t("ride.submit")}
               </button>
               </div>
             </div>

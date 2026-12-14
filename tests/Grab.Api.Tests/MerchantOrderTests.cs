@@ -19,6 +19,15 @@ public partial class ApiTests
     private static PlaceOrderRequest OrderFor(Guid merchantId, params (Guid Id, int Qty)[] items) => new(
         merchantId, items.Select(i => new OrderItemRequest(i.Id, i.Qty)).ToList(), "House 12, Street 271", "Call on arrival", OrderPaymentMethod.Cash);
 
+    private static async Task FulfillFood(HttpClient merchant, MerchantOrderDto order)
+    {
+        var path = $"/api/merchants/orders/{order.Id}";
+        await Success(merchant.PostAsJsonAsync(path + "/status", new { status = "Accepted" }));
+        await Success(merchant.PostAsync(path + "/ready", null));
+        await Success(merchant.PostAsJsonAsync(path + "/status", new { status = "OnTheWay" }));
+        await Success(merchant.PostAsJsonAsync(path + "/status", new { status = "Delivered", order.DeliveryPin }));
+    }
+
     [Fact]
     public async Task Customer_order_reaches_the_merchant_with_server_prices_and_follows_the_status_flow()
     {
@@ -54,6 +63,9 @@ public partial class ApiTests
         var inbox = Assert.Single(await Read<List<MerchantOrderDto>>(await merchant.GetAsync("/api/merchants/orders")));
         Assert.Equal(placed.Id, inbox.Id);
         Assert.NotNull(inbox.CustomerPhone);
+        Assert.Null(inbox.DeliveryPin);
+        Assert.True(inbox.RequiresPin);
+        Assert.Matches("^[0-9]{6}$", placed.DeliveryPin);
         Assert.Empty(await Read<List<MerchantOrderDto>>(await stranger.GetAsync("/api/orders/mine")));
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync($"/api/orders/{placed.Id}/cancel", null)).StatusCode);
 
@@ -68,8 +80,13 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Conflict, (await Move(placed.Id, MerchantOrderStatus.Delivered)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Move(placed.Id, MerchantOrderStatus.Accepted)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await customer.PostAsync($"/api/orders/{placed.Id}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Move(placed.Id, MerchantOrderStatus.OnTheWay)).StatusCode);
+        await Success(merchant.PostAsync($"/api/merchants/orders/{placed.Id}/ready", null));
         Assert.Equal(HttpStatusCode.OK, (await Move(placed.Id, MerchantOrderStatus.OnTheWay)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Move(placed.Id, MerchantOrderStatus.Delivered)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Move(placed.Id, MerchantOrderStatus.Delivered)).StatusCode);
+        var path = $"/api/merchants/orders/{placed.Id}/status";
+        Assert.Equal(HttpStatusCode.Conflict, (await merchant.PostAsJsonAsync(path, new { status = "Delivered", deliveryPin = "wrong" })).StatusCode);
+        await Success(merchant.PostAsJsonAsync(path, new { status = "Delivered", placed.DeliveryPin }));
         Assert.Equal(MerchantOrderStatus.Delivered, Assert.Single(await Read<List<MerchantOrderDto>>(await customer.GetAsync("/api/orders/mine"))).Status);
 
         // A second order is cancelled by the customer, and the merchant can no longer accept it.
@@ -81,6 +98,7 @@ public partial class ApiTests
         // The store may cancel an order it already accepted (or sent out), but not a delivered one.
         var third = await Read<MerchantOrderDto>(await customer.PostAsJsonAsync("/api/orders", OrderFor(profile.Id, (listing.Id, 1)), Json));
         Assert.Equal(HttpStatusCode.OK, (await Move(third.Id, MerchantOrderStatus.Accepted)).StatusCode);
+        await Success(merchant.PostAsync($"/api/merchants/orders/{third.Id}/ready", null));
         Assert.Equal(HttpStatusCode.OK, (await Move(third.Id, MerchantOrderStatus.OnTheWay)).StatusCode);
         Assert.Equal(MerchantOrderStatus.Rejected, (await Read<MerchantOrderDto>(await Move(third.Id, MerchantOrderStatus.Rejected))).Status);
         Assert.Equal(HttpStatusCode.Conflict, (await Move(third.Id, MerchantOrderStatus.Delivered)).StatusCode);

@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const data = source => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const react = pathToFileURL(require.resolve("react")).href;
 let setupCount = 0;
-async function setup(t, { service = "GrabExpress", user = null } = {}) {
+async function setup(t, { service = "GrabExpress", user = null, pickup = {} } = {}) {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost:3000/cart" });
   const previous = { window: globalThis.window, document: globalThis.document, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT, __guestTest: globalThis.__guestTest };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
@@ -22,9 +22,9 @@ async function setup(t, { service = "GrabExpress", user = null } = {}) {
   const quote = { subtotal: 14, discount: 0, codeDiscount: 0, deliveryFee: 1.5, total: 15.5, promotionNames: [] };
   const calls = { guest: [], customer: [], quotes: [], navigation: [], cleared: 0 };
   const api = {
-    merchantStorefront: async () => ({ merchant: { service, businessName: cart.merchantName }, listings: [] }),
+    merchantStorefront: async () => ({ merchant: { service, ...pickup, businessName: cart.merchantName }, listings: [] }),
     quoteGuestOrder: async () => { calls.quotes.push("guest"); return quote; },
-    quoteOrder: async () => { calls.quotes.push("customer"); return quote; },
+    quoteOrder: async body => { calls.lastQuote = body; calls.quotes.push("customer"); return quote; },
     placeGuestOrder: async body => { calls.guest.push(body); return { order: { id: "guest-order" }, accessToken: "A".repeat(64) }; },
     placeOrder: async body => { calls.customer.push(body); return { id: "customer-order" }; },
   };
@@ -53,9 +53,16 @@ async function setup(t, { service = "GrabExpress", user = null } = {}) {
     "@/lib/guest-orders": stub('export const rememberGuestOrder=(...args)=>globalThis.__guestTest.libs["guest-orders"].rememberGuestOrder(...args);'),
     "./BackButton": stub('export default ()=>null;'),
     "./LoginRequired": stub(`import {createElement} from '${react}'; export default ()=>createElement('p',{'data-login-required':true},'Sign in');`),
+    "@/lib/merchant-location": stub('export const readDeviceRideLocation = () => null; export const getDeviceLocation = () => null;'),
+    "@/lib/places": stub('export const PLACES = [{name:"Market",lat:11.57,lng:104.92}];'),
     "./DeliveryAddressField": stub(`import {createElement} from '${react}'; export default ({id,value,onChange})=>createElement('input',{id,value,onChange:e=>onChange(e.target.value)});`),
     "./CardPaymentFields": stub('export default ()=>null;'),
   };
+  let location = ts.transpileModule(await readFile(new URL("../components/FoodLocation.tsx", import.meta.url), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  for (const [name, url] of Object.entries(imports)) location = location.replaceAll(`"${name}"`, JSON.stringify(url));
+  imports["./FoodLocation"] = stub(location);
   let source = ts.transpileModule(await readFile(new URL("../components/PartnerCheckout.tsx", import.meta.url), "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
@@ -104,6 +111,27 @@ test("GrabExpress guests must supply recipient, callable phone and address befor
   assert.equal(calls.customer.length, 0); assert.equal(calls.cleared, 1);
   assert.deepEqual(calls.navigation, ["/orders?guest=guest-order"]);
   assert.equal(libs["guest-orders"].guestOrderToken("guest-order"), "A".repeat(64));
+});
+
+test("a restaurant with coordinates uses the selected point for both quote and checkout", async t => {
+  const { calls, input, submit } = await setup(t, {
+    user: { id: "customer", role: "Customer" }, service: "GrabFood",
+    pickup: { pickupLatitude: 11.55, pickupLongitude: 104.93 },
+  });
+  await input("partner-address", "House 12, Street 271");
+  await submit();
+  assert.equal(calls.customer.length, 0);
+  const select = document.querySelector('select[aria-label="Landmark"]');
+  await act(async () => {
+    select.value = "0";
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await act(async () => new Promise(resolve => setTimeout(resolve, 200)));
+  assert.equal(calls.lastQuote.deliveryLatitude, 11.57);
+  assert.equal(calls.lastQuote.deliveryLongitude, 104.92);
+  await submit();
+  assert.equal(calls.customer[0].deliveryLatitude, 11.57);
+  assert.equal(calls.customer[0].deliveryLongitude, 104.92);
 });
 
 test("GrabFood guest checkout still requires sign-in", async t => {

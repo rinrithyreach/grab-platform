@@ -23,7 +23,7 @@ async function compile(path, imports = {}) {
   return data(outputText);
 }
 
-async function setup(t) {
+async function setup(t, scheduledFor = null) {
   const dom = new JSDOM('<div id="merchant"></div><div id="customer"></div>', { url: "http://localhost:3000/merchant" });
   const previous = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT };
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -57,7 +57,7 @@ async function setup(t) {
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   merchantApi.restoreSession({ accessToken: "merchant-token", expiresAt, user: { id: "merchant-user", role: "Merchant", fullName: "Dara", phoneNumber: "012345678" } });
   customerApi.restoreSession({ accessToken: "customer-token", expiresAt, user: { id: "customer-user", role: "Customer", fullName: "Customer", phoneNumber: "098765432" } });
-  const initial = { id: "requested-ride", customerId: "customer-user", driverId: null, merchantId: null, merchantName: null,
+  const initial = { scheduledFor, id: "requested-ride", customerId: "customer-user", driverId: null, merchantId: null, merchantName: null,
     pickupLocation: "University", destination: "Central Market", pickupLatitude: 11.55, pickupLongitude: 104.92,
     destinationLatitude: 11.57, destinationLongitude: 104.93, fare: 5, pricingMode: "DevelopmentMockFlatFareUSD", status: "Pending",
     createdAt: "2026-11-17T00:00:00Z", completedAt: null };
@@ -110,7 +110,8 @@ async function setup(t) {
   const { Context } = await import(auth);
   const imports = {
     "@/lib/api": apiModule, "@/lib/auth": auth,
-    "@/lib/i18n": data("const t = (key, vars) => key + (vars ? ' ' + JSON.stringify(vars) : ''); export const useT = () => ({t});"),
+    "@/lib/clock": data("export const useNow = () => Date.now();"),
+    "@/lib/i18n": data("const t = (key, vars) => key + (vars ? ' ' + JSON.stringify(vars) : ''); export const useT = () => ({t, pick: en => en, dateLocale: 'en-US'});"),
     "@/lib/brand": data("export const money = value => '$' + value;"),
     "@/lib/toast": data("export const toast = () => {};"),
     "./Skeleton": skeletonStub,
@@ -122,6 +123,7 @@ async function setup(t) {
       'data-phase': trackingPhase,
     });`);
   imports["./RideLocationSharing"] = await compile("../components/RideLocationSharing.tsx", imports);
+  imports["@/components/ScheduledPickup"] = await compile("../components/ScheduledPickup.tsx", imports);
   imports["./CustomerRideTracking"] = await compile("../components/CustomerRideTracking.tsx", { ...imports, "./RideMap": mapModule });
   imports["./MerchantRideNavigation"] = await compile("../components/MerchantRideNavigation.tsx", {
     ...imports, "./RideMap": mapModule,
@@ -145,6 +147,13 @@ async function setup(t) {
   return { state, calls, button, focus, merchantContainer, customerContainer, merchantApi, customerApi, watches, clearedWatches,
     remountMerchant: async () => { await act(async () => merchantRoot.unmount()); await mountMerchant(); } };
 }
+
+test("advance ride confirmation shows the pickup time before matching starts", async t => {
+  const app = await setup(t, new Date(Date.now() + 2 * 3600_000).toISOString());
+  assert.ok(app.customerContainer.textContent.includes("Scheduled pickup"));
+  assert.ok(app.customerContainer.textContent.includes("Driver matching starts 15 minutes before pickup."));
+  assert.ok(!app.customerContainer.textContent.includes("rides.Pending"));
+});
 
 test("a merchant popup accepts a customer request, ignores stale polling, and both sessions track start and completion", async (t) => {
   const app = await setup(t);

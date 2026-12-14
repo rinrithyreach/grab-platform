@@ -75,7 +75,7 @@ public class PromotionService(GrabDbContext db)
     public record Line(string ProductId, decimal Price, int Quantity);
     private static decimal Round(decimal n) => decimal.Round(n, 2, MidpointRounding.AwayFromZero);
 
-    public async Task<OrderQuoteDto> Calculate(Guid? customerId, string storeId, List<Line> lines, string? rawCode, CancellationToken ct)
+    public async Task<OrderQuoteDto> Calculate(Guid? customerId, string storeId, List<Line> lines, string? rawCode, CancellationToken ct, decimal deliveryFee = OrderLimits.DeliveryFee)
     {
         var now = DateTimeOffset.UtcNow;
         var rules = await db.Promotions.AsNoTracking().Where(x => x.IsActive
@@ -101,7 +101,7 @@ public class PromotionService(GrabDbContext db)
         var best = automatic.OrderByDescending(x => Amount(x, subtotal)).FirstOrDefault();
         var discount = best is null ? 0 : Amount(best, subtotal);
         var shipping = automatic.FirstOrDefault(x => x.Kind == "freeDelivery");
-        var fee = shipping is null ? OrderLimits.DeliveryFee : 0;
+        var fee = shipping is null ? deliveryFee : 0;
         var names = new List<string>();
         if (discount > 0) names.Add(best!.Name);
         if (shipping is not null) names.Add(shipping.Name);

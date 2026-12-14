@@ -4,7 +4,7 @@ Base URL: `http://localhost:5000` on the API host; the frontend normally accesse
 
 ## Platform operations
 
-Apply migrations through `FulfillmentAndGrowth` before using these routes. See the [workflow guide](../OPERATIONS.md) for setup, permissions and payment modes. Swagger exposes the full request models.
+Apply migrations through `FoodHandoffAndScheduledRides` before using these routes. See the [workflow guide](../OPERATIONS.md) for setup, permissions and payment modes. Swagger exposes the full request models.
 
 | Route | Purpose |
 | --- | --- |
@@ -154,6 +154,8 @@ Book (location labels 2–300 chars; latitudes -90…90, longitudes -180…180):
 ```json
 { "pickupLocation": "University", "destination": "Central Market", "pickupLatitude": 11.56, "pickupLongitude": 104.92, "destinationLatitude": 11.57, "destinationLongitude": 104.93, "vehicleType": "Rickshaw" }
 ```
+Both account and guest bookings accept an optional ISO 8601 `scheduledFor` pickup time with an offset, 30 minutes to seven days ahead. Pending offers enter driver and merchant queues 15 minutes before pickup. The API blocks early starts and expires unanswered offers 15 minutes after pickup.
+
 Omitting `vehicleType` defaults to `Motorcycle` for older clients. GrabRide merchants see and can accept pending rides for their registered vehicle type only.
 Status:
 ```json
@@ -319,7 +321,7 @@ The sales endpoint returns `days` (date, orders, netSales), `products` (listingI
 
 ## Merchant product orders
 
-Customers order published GrabFood/GrabExpress listings from one merchant per order. The server re-reads every listing at checkout: the browser sends only listing IDs and quantities, never prices. Title and unit price are copied onto each order line, so later listing edits do not change past orders. `Cash` and `Card` are simulated. Signed-in customers can also pay in USD with `Wallet`. The flat delivery fee is $1.50.
+Customers order published GrabFood/GrabExpress listings from one merchant per order. The server re-reads every listing at checkout: the browser sends only listing IDs and quantities, never prices. Title and unit price are copied onto each order line, so later listing edits do not change past orders. `Cash` and `Card` are simulated. Signed-in customers can also pay in USD with `Wallet`. The default delivery fee is $1.50. GrabFood stores with a pickup point use the distance tariff described below.
 
 | Method and route | Access | Result |
 |---|---|---|
@@ -331,7 +333,9 @@ Customers order published GrabFood/GrabExpress listings from one merchant per or
 | `GET /api/orders/guest/{id}` | Private receipt token | Supply `X-Guest-Order-Token` header. Returns this guest order including contact details; missing/incorrect token or account order → 404. |
 | `POST /api/orders/guest/{id}/cancel` | Private receipt token | Same header; Pending → Cancelled, otherwise 409. |
 | `GET /api/merchants/orders?page=1` | Merchant | This store's orders: Pending first, then active, then finished; 20 per page. Includes `customerName` and `customerPhone` for delivery. |
-| `POST /api/merchants/orders/{id}/status` | Owning merchant | Body `{ "status": "Accepted" }`. Allowed: Pending → Accepted or Rejected, Accepted → OnTheWay or Rejected, OnTheWay → Delivered or Rejected (`Rejected` after acceptance is the store cancelling). Any other move → 409; another store's order → 404. |
+| `POST /api/merchants/orders/{id}/status` | Owning merchant | Body `{ "status": "Accepted", "preparationMinutes": 20 }`. Food preparation takes 5–120 minutes. For self-delivery move to OnTheWay after pickup readiness and send `deliveryPin` when marking Delivered. The store can reject unassigned orders before delivery. |
+| `POST /api/merchants/orders/{id}/ready` | Owning restaurant | Mark an accepted order ready, including when a driver is assigned. |
+| `POST /api/driver-jobs/{id}/deliver` | Assigned driver | Send `{ "deliveryPin": "012345" }` for orders with `requiresPin`. A missing or incorrect PIN returns 409. |
 
 Order response: `{ id, merchantId, merchantName, service, status, paymentMethod, items: [{ listingId, title, unitPrice, quantity, lineTotal }], subtotal, deliveryFee, total, deliveryAddress, note, createdAt, updatedAt, customerName, customerPhone }`. `customerName`/`customerPhone` are `null` in customer responses. Status changes use a rowversion, so simultaneous updates return 409 instead of overwriting each other.
 
@@ -371,3 +375,19 @@ Apply the `ProductCategories` migration. Categories belong to `GrabFood` or `Gra
 Writes accept `service`, `name` (2–100 characters), optional `khmerName`, nullable `parentId`, `sortOrder` (0–999), and audit `reason` (3–300 characters). Duplicate names under the same service/parent return 409. Parent and child must belong to the same service; self-parenting, cycles, and a third level are rejected. Deleting a category with products or children, or changing its service while it has either, returns 409. Foreign keys protect category and listing relationships.
 
 Merchant product create/update and admin listing updates accept nullable `categoryId`. Merchant dashboard listings, public offers/storefronts and admin listing rows include that identifier. Assignment to another service is rejected. `/api/merchants/offers` accepts optional `categoryId`; filtering occurs before its 24-product pagination and includes descendants when selecting a parent. Without a category filter, uncategorized products remain visible.
+
+## Delivery pricing and private proof photos
+
+Set a restaurant point with `pickupLatitude` and `pickupLongitude` on `POST /api/merchants/availability`. The storefront returns the effective coordinates. A GPS-formatted profile address supplies the default point. A merchant can send `clearPickup: true` to remove an override.
+
+For a configured restaurant, include numeric `deliveryLatitude` and `deliveryLongitude` in both `POST /api/orders/quote` and `POST /api/orders`. The server computes $1 plus $0.30/km from straight-line distance rounded to three decimals, rounds the fee to cents and applies free-delivery promotions. Quotes include `distanceKm` and `etaMinutes`. Send the quote's `total` as `expectedTotal`. Order history includes `estimatedReadyAt`, `readyAt`, `estimatedDeliveryAt`, `expired` and `requiresPin`. Only the buyer receives the food PIN.
+
+Use multipart form data for these optional courier actions. Each saves the image and updates the handoff together. Existing JSON operations remain available for handoffs without photos.
+
+| Endpoint | Request or result |
+| --- | --- |
+| `POST /api/deliveries/{id}/pickup-proof` | Send `file` to confirm pickup with a photo. |
+| `POST /api/deliveries/{id}/stops/{stopId}/proof` | Send `file` and, when required, `deliveryPin`. Cash collection and stop order rules still apply. |
+| `GET /api/deliveries/{id}/proof/{photoId}` | The sender and assigned courier can request `pickupProofPhotoId` or a stop's `proofPhotoId`. The JSON response contains an inline image in `url`. |
+
+JPG, PNG and WebP files up to 2 MB are supported. Proof photos are excluded from the public image endpoint and listing editor.

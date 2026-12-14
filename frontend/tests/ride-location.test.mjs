@@ -67,6 +67,7 @@ async function setup(t, availableTypes = ["Motorcycle", "Rickshaw", "Classic"], 
   const { setRegistered } = mapModule;
   const RidePage = (await import(await compile("../app/ride/page.tsx", {
     "next/link": link, "@/lib/auth": dataModule(`export const useAuth = () => ({user: ${JSON.stringify(user)}, ready: true}); export const errorMessage = err => err.message;`),
+    "@/lib/clock": dataModule("export const useNow = () => Date.now();"),
     "@/lib/phone": await compile("../lib/phone.ts"), "@/lib/guest-rides": remembered,
     "@/lib/brand": dataModule("export const money = value => '$' + value;"), "@/lib/i18n": translations,
     "@/lib/places": placesModule, "@/lib/merchant-location": locationHelpers, "@/lib/rides": rides,
@@ -272,6 +273,27 @@ test("the same detected pickup and destination cannot be booked even with differ
   await app.submit();
   assert.equal(app.bookings.length, 0);
   assert.ok([...app.container.querySelectorAll('[role="alert"]')].some((node) => node.textContent === "ride.same"));
+});
+
+test("scheduled rides validate Phnom Penh pickup time and do not depend on current driver availability", async t => {
+  const app = await setup(t, []);
+  const input = app.container.querySelector('input[type="datetime-local"]');
+  async function chooseTime(minutes) {
+    const local = new Date(Date.now() + (minutes + 7 * 60) * 60_000).toISOString().slice(0, 16);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(app.dom.window.HTMLInputElement.prototype, "value").set.call(input, local);
+      input.dispatchEvent(new app.dom.window.Event("input", { bubbles: true }));
+    });
+    return local;
+  }
+  await chooseTime(10);
+  await app.submit();
+  assert.equal(app.bookings.length, 0);
+  assert.ok(app.container.textContent.includes("Schedule pickup 30 minutes"));
+  const scheduled = await chooseTime(120);
+  assert.equal(app.button("Schedule ride").disabled, false);
+  await app.submit();
+  assert.equal(app.bookings[0].body.scheduledFor, scheduled + ":00+07:00");
 });
 
 test("guests can book a live ride after giving a name and a phone number the driver can call", async (t) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { FoodProgress } from "./FoodProgress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -87,7 +88,9 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
                   ))}
                 </ol>
               )}
-              <p className={`mt-2 text-sm ${ended ? "font-medium text-red-600 dark:text-red-400" : ""}`} aria-live="polite">{t(`orders.status.${o.status}`)}</p>
+              {!o.expired && !(o.status === "Accepted" && o.estimatedReadyAt) &&
+                <p className={`mt-2 text-sm ${ended ? "font-medium text-red-600 dark:text-red-400" : ""}`} aria-live="polite">{t(`orders.status.${o.status}`)}</p>}
+              <FoodProgress order={o} />
               <dl className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
                 {o.items.map((i) => (
                   <div key={i.choiceId ?? i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title, lang, o.service)}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>

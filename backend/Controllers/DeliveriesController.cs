@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Grab.Api.DTOs;
+using Grab.Api.Models;
 using Grab.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -43,6 +44,20 @@ public class DeliveriesController(DeliveryService deliveries) : ApiControllerBas
     [HttpPatch("{id:guid}/stops/{stopId:guid}/status"), Authorize(Roles = "Merchant"), EnableRateLimiting("delivery-stop")]
     public Task<ParcelDeliveryDto> StopStatus(Guid id, Guid stopId, DeliveryStopStatusRequest request, CancellationToken ct) =>
         deliveries.UpdateStop(UserId, id, stopId, request.Status, request.FailureReason, request.DeliveryPin, ct);
+
+    [HttpPost("{id:guid}/pickup-proof"), Authorize(Roles = "Merchant")]
+    [RequestSizeLimit(MerchantService.MaxImageBytes + 65536)]
+    public Task<ParcelDeliveryDto> PickupProof(Guid id, IFormFile file, CancellationToken ct) =>
+        deliveries.CourierStatus(UserId, id, ParcelDeliveryStatus.PickedUp, ct, file);
+
+    [HttpPost("{id:guid}/stops/{stopId:guid}/proof"), Authorize(Roles = "Merchant"), EnableRateLimiting("delivery-stop")]
+    [RequestSizeLimit(MerchantService.MaxImageBytes + 65536)]
+    public Task<ParcelDeliveryDto> StopProof(Guid id, Guid stopId, IFormFile file,
+        [FromForm, StringLength(6)] string? deliveryPin, CancellationToken ct) =>
+        deliveries.UpdateStop(UserId, id, stopId, DeliveryStopStatus.Delivered, null, deliveryPin, ct, file);
+
+    [HttpGet("{id:guid}/proof/{photoId:guid}"), Authorize(Roles = "Customer,Merchant"), ResponseCache(NoStore = true)]
+    public Task<object> Photo(Guid id, Guid photoId, CancellationToken ct) => deliveries.Proof(UserId, id, photoId, ct);
 
     [HttpPost("{id:guid}/stops/{stopId:guid}/cod/collected"), Authorize(Roles = "Merchant")]
     public Task<ParcelDeliveryDto> CodCollected(Guid id, Guid stopId, CancellationToken ct) =>

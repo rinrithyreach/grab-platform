@@ -13,7 +13,8 @@ namespace Grab.Api.Controllers;
 [ApiController, Route("api"), Authorize]
 public class FulfillmentController(GrabDbContext db, AdminAccessService access) : ApiControllerBase
 {
-    public record Availability(DateTimeOffset? PausedUntil, DeliveryVehicleType CourierVehicle);
+    public record Availability(DateTimeOffset? PausedUntil, DeliveryVehicleType CourierVehicle,
+        [Range(-90,90)] double? PickupLatitude = null, [Range(-180,180)] double? PickupLongitude = null, bool ClearPickup = false);
     public record Issue([Required,StringLength(300,MinimumLength=3)] string Reason, bool Returned = false);
 
     [HttpPost("merchants/availability"),Authorize(Roles="Merchant")]
@@ -26,6 +27,18 @@ public class FulfillmentController(GrabDbContext db, AdminAccessService access) 
             (p.Status == ParcelDeliveryStatus.Accepted || p.Status == ParcelDeliveryStatus.PickedUp || p.Status == ParcelDeliveryStatus.InTransit),ct))
             throw new ApiException(409,"Finish the current delivery before changing vehicles.");
         if (m.Service == MerchantServiceKind.GrabExpress) m.CourierVehicle = r.CourierVehicle;
+        if (m.Service == MerchantServiceKind.GrabFood && r.ClearPickup)
+        {
+            m.PickupLatitude = null;
+            m.PickupLongitude = null;
+        }
+        else if (m.Service == MerchantServiceKind.GrabFood && (r.PickupLatitude.HasValue || r.PickupLongitude.HasValue))
+        {
+            if (!r.PickupLatitude.HasValue || !r.PickupLongitude.HasValue)
+                throw new ApiException(400, "Choose both restaurant coordinates.");
+            m.PickupLatitude = r.PickupLatitude;
+            m.PickupLongitude = r.PickupLongitude;
+        }
         m.PausedUntil = r.PausedUntil;
         await db.SaveChangesAsync(ct);
         return new { saved=true };

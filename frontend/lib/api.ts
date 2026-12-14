@@ -47,7 +47,7 @@ export interface RideMerchantRegistrationProfile {
 }
 export type Vehicle = "Motorcycle" | "Rickshaw" | "Car";
 export type Variant = { id: string; name: string; stock: number; price: number };
-export interface MerchantProfile extends MerchantProfileRequest { isOpen?: boolean; pausedUntil?: string | null; courierVehicle?: Vehicle; id: string; approval?: string; approvalNote?: string | null }
+export interface MerchantProfile extends MerchantProfileRequest { pickupLatitude?: number | null; pickupLongitude?: number | null; isOpen?: boolean; pausedUntil?: string | null; courierVehicle?: Vehicle; id: string; approval?: string; approvalNote?: string | null }
 export type MerchantPublic = Omit<MerchantProfile, "ownerName" | "motorcycleLicensePlate">;
 export interface MerchantListingRequest {
   gallery?: string[];
@@ -79,9 +79,10 @@ export interface ParcelQuote { codFee?: number; insuranceFare?: number; codAmoun
 }
 export interface ParcelDelivery extends Omit<ParcelRequest, "stops" | "prohibitedItemsAcknowledged" | "requireDeliveryPin"> {
   id: string; createdAt: string; updatedAt: string; totalFare: number; courierName: string | null; courierPhone: string | null;
+  pickupProofPhotoId?: string | null;
   courierLocation: RideDriverLocation | null;
   status: "Pending" | "Scheduled" | "Accepted" | "PickedUp" | "InTransit" | "Delivered" | "Failed" | "Cancelled";
-  stops: (ParcelStop & { id: string; status: "Pending" | "Failed" | "Delivered" | "Returned"; codCollected: boolean; codPaidOut?: boolean; codReturned?: boolean; failureReason: string | null; requiresPin: boolean; deliveryPin: string | null })[];
+  stops: (ParcelStop & { id: string; status: "Pending" | "Failed" | "Delivered" | "Returned"; codCollected: boolean; codPaidOut?: boolean; codReturned?: boolean; failureReason: string | null; proofPhotoId?: string | null; requiresPin: boolean; deliveryPin: string | null })[];
 }
 export interface CourierInbox {
   activeDelivery: ParcelDelivery | null;
@@ -94,7 +95,7 @@ export interface MerchantStorefront { merchant: MerchantPublic; listings: Mercha
 export type MerchantOrderStatus = "Pending" | "Accepted" | "OnTheWay" | "Delivered" | "Rejected" | "Cancelled";
 export type OrderPaymentMethod = "Cash" | "Card" | "Wallet";
 export interface PlaceOrderRequest {
-  scheduledFor?: string; usePoints?: boolean;
+  scheduledFor?: string; usePoints?: boolean; deliveryLatitude?: number; deliveryLongitude?: number;
   merchantId: string; items: { listingId: string; choiceId?: string; quantity: number }[];
   deliveryAddress: string; note: string; paymentMethod: OrderPaymentMethod;
   promoCode?: string;
@@ -102,9 +103,14 @@ export interface PlaceOrderRequest {
   /** Which currency the customer hands over (prices stay in USD). Defaults to USD. */
   currency?: Currency;
 }
-export interface OrderQuote { subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
+export interface OrderQuote { distanceKm?: number | null; etaMinutes?: number | null; subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
 export interface MerchantOrderItem { choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
-export interface MerchantOrder {
+export interface FoodProgress {
+  estimatedReadyAt?: string | null; readyAt?: string | null; estimatedDeliveryAt?: string | null;
+  requiresPin?: boolean; distanceKm?: number | null; expired?: boolean;
+}
+export interface MerchantOrder extends FoodProgress {
+  deliveryPin?: string | null; deliveryLatitude?: number | null; deliveryLongitude?: number | null;
   scheduledFor?: string | null; deliveryIssue?: string | null; pointsSpent?: number;
   driverRequested?: boolean; driverId?: string | null; driverLocation?: RideDriverLocation | null;
   refundStatus?: string | null; refundResponse?: string | null;
@@ -118,6 +124,7 @@ export interface MerchantOrder {
   currency?: Currency; exchangeRate?: number; totalKhr?: number;
 }
 export interface BookRideRequest {
+  scheduledFor?: string | null;
   pickupLocation: string; destination: string; pickupLatitude: number; pickupLongitude: number;
   destinationLatitude: number; destinationLongitude: number; vehicleType?: RideVehicleType;
 }
@@ -181,7 +188,7 @@ export interface SupportTicket { id: string; subject: string; message: string; r
 export interface DriverJobs {
   rider: { rideId: string; name: string; phone: string } | null;
   rides: Ride[]; rideTotal: number; foodTotal: number; isAvailable: boolean; vehicleType: string;
-  food: { id: string; issue?: string; merchant: string; pickup: string; address: string | null; phone: string | null; cashDue: number; currency: Currency; exchangeRate: number; status: string; assigned: boolean; deliveryFee: number }[];
+  food: (FoodProgress & { latitude?: number | null; longitude?: number | null; id: string; issue?: string; merchant: string; pickup: string; address: string | null; phone: string | null; cashDue: number; currency: Currency; exchangeRate: number; status: string; assigned: boolean; deliveryFee: number })[];
 }
 export interface ServerWallet {
   balance: number; demo: boolean;
@@ -317,7 +324,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     addFeedback: (body: { orderId?: string; rideId?: string; listingId?: string; rating: number; comment?: string }) => request("/api/feedback", "POST", body),
     driverVehicles: (signal: AbortSignal) => request<RideVehicleType[]>("/api/driver-jobs/vehicles", "GET", undefined, signal, false),
     driverJobs: (signal: AbortSignal) => request<DriverJobs>("/api/driver-jobs", "GET", undefined, signal),
-    foodJob: (id: string, step: "request" | "claim" | "pickup" | "deliver") => request(`/api/driver-jobs/${encodeURIComponent(id)}/${step}`, "POST"),
+    foodJob: (id: string, step: "request" | "claim" | "pickup" | "deliver", deliveryPin?: string) => request(`/api/driver-jobs/${encodeURIComponent(id)}/${step}`, "POST", deliveryPin ? { deliveryPin } : undefined),
     updateFoodLocation: (id: string, location: RideLocation | null, signal?: AbortSignal) =>
       request(`/api/driver-jobs/${encodeURIComponent(id)}/location`, location ? "PATCH" : "DELETE", location ?? undefined, signal),
     platformSettings: (signal?: AbortSignal) => request<PlatformSettings>("/api/platform/settings", "GET", undefined, signal, false),
@@ -356,7 +363,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     adminPromotionTargets: (signal?: AbortSignal) => request<PromotionTarget[]>("/api/admin/promotions/targets", "GET", undefined, signal),
     adminSavePromotion: (body: SavePromotion, id?: string) => request<{ id?: string }>(id ? `/api/admin/promotions/${encodeURIComponent(id)}` : "/api/admin/promotions", id ? "PUT" : "POST", body),
     adminDeletePromotion: (id: string, reason: string) => request<{ saved: boolean }>(`/api/admin/promotions/${encodeURIComponent(id)}?${new URLSearchParams({ reason })}`, "DELETE"),
-    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
+    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
     /** Creates a banner when `id` is omitted (image required), otherwise updates it (image optional). */
     adminSaveBanner: (body: SaveAdminBanner, image: File | null, id?: string) => {
       const form = new FormData();
@@ -409,14 +416,14 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
       return { ...data, listings: data.listings.map(withImage) };
     },
     placeOrder: (body: PlaceOrderRequest) => request<MerchantOrder>("/api/orders", "POST", body),
-    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
+    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
     placeGuestOrder: (body: { order: PlaceOrderRequest; contactName: string; contactPhone: string }) => request<{ order: MerchantOrder; accessToken: string }>("/api/orders/guest", "POST", body, undefined, false),
     guestOrder: (id: string, token: string, signal?: AbortSignal) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}`, "GET", undefined, signal, false, { "X-Guest-Order-Token": token }),
     cancelGuestOrder: (id: string, token: string) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}/cancel`, "POST", undefined, undefined, false, { "X-Guest-Order-Token": token }),
     myOrders: (page = 1, signal?: AbortSignal) => request<MerchantOrder[]>(`/api/orders/mine?page=${page}`, "GET", undefined, signal),
     cancelOrder: (id: string) => request<MerchantOrder>(`/api/orders/${encodeURIComponent(id)}/cancel`, "POST"),
     merchantOrders: (page = 1, signal?: AbortSignal) => request<MerchantOrder[]>(`/api/merchants/orders?page=${page}`, "GET", undefined, signal),
-    updateMerchantOrder: (id: string, status: MerchantOrderStatus) => request<MerchantOrder>(`/api/merchants/orders/${encodeURIComponent(id)}/status`, "POST", { status }),
+    updateMerchantOrder: (id: string, status: MerchantOrderStatus, details?: { preparationMinutes?: number; deliveryPin?: string }) => request<MerchantOrder>(`/api/merchants/orders/${encodeURIComponent(id)}/status`, "POST", { status, ...details }),
     logout: () => { authAttempt++; setSession(null); },
     subscribeSession: (listener: (session: AuthResponse | null) => void) => {
       listeners.add(listener);

@@ -36,11 +36,13 @@ public record MerchantListingRequest(
 // Public names use BusinessName (the rider's name for GrabRide). License plates stay private.
 public record MerchantPublicDto(Guid Id, MerchantServiceKind Service, string BusinessName,
     string ContactPhone, string? Email, string Address, string City, string Category,
-    string Description, string OpeningHours, bool IsOpen = true, DateTimeOffset? PausedUntil = null);
+    string Description, string OpeningHours, bool IsOpen = true, DateTimeOffset? PausedUntil = null,
+    double? PickupLatitude = null, double? PickupLongitude = null);
 public record MerchantProfileDto(Guid Id, MerchantServiceKind Service, string BusinessName,
     string OwnerName, string ContactPhone, string? Email, string Address, string City,
     string Category, string Description, string OpeningHours, string? MotorcycleLicensePlate, RideVehicleType? VehicleType,
-    string Approval = "Pending", string? ApprovalNote = null, DeliveryVehicleType CourierVehicle = DeliveryVehicleType.Motorcycle, DateTimeOffset? PausedUntil = null);
+    string Approval = "Pending", string? ApprovalNote = null, DeliveryVehicleType CourierVehicle = DeliveryVehicleType.Motorcycle, DateTimeOffset? PausedUntil = null,
+    double? PickupLatitude = null, double? PickupLongitude = null);
 public record MerchantListingDto(Guid Id, string Title, string Description, decimal Price,
     Guid ImageId, string ImageUrl, bool IsPublished, bool ShowInSlideshow, DateTimeOffset UpdatedAt, Guid? CategoryId = null, int? Stock = null, List<ChoiceView>? Choices = null, List<Guid>? Gallery = null);
 public record MerchantOfferDto(Guid Id, string Title, string Description, decimal Price,

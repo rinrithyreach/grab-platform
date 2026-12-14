@@ -4,13 +4,17 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
-## Ten-phase walkthrough
+## Food delivery, parcel photos and scheduled rides
+
+See the [demo steps](OPERATIONS.md#11-food-handoff-parcel-photos-and-scheduled-rides) for distance-based GrabFood fees, kitchen preparation times, automatic cancellation, delivery PINs, private GrabExpress photos and advance GrabRide bookings.
+
+## Walkthrough
 
 See the [feature and setup guide](OPERATIONS.md) for search, order filters, password recovery, reviews, store hours, distance-based fares, driver dispatch, tracking, wallet payments, invoices, approvals, support and analytics.
 
 Phases 6–10 add booking retries, dispatch recovery, parcel cash collection and returns, product variants, galleries, scheduling, settlement reports, payout requests, booking chat, browser alerts and loyalty rewards. See [the operations guide](OPERATIONS.md#6-booking-retries-and-dispatch-problems) for the demonstration sequence and provider settings.
 
-Apply `dotnet ef database update --project backend` through `FulfillmentAndGrowth` on the API host and restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
+Apply `dotnet ef database update --project backend` through `FoodHandoffAndScheduledRides` on the API host and restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
 
 ## Try the new features
 
@@ -21,7 +25,7 @@ Use two browser tabs, one signed in as a customer and the other as a GrabExpress
 1. **Send a parcel.** In Express, select **Send a parcel**, choose the pickup and up to five drop-offs, enter the contacts and check the fare. Choose immediate or scheduled pickup. After booking, open **My deliveries** to see a separate six-digit PIN for each recipient. Give the appropriate PIN to each recipient to share at handoff. No SMS is sent.
 2. **Deliver the parcel.** In the merchant dashboard, open **Parcel requests** and accept a job. Share location if desired, confirm pickup, start delivery and enter the recipient’s PIN at each stop. Location sharing requires browser permission and HTTPS or localhost. Keep this tab open. The courier can also record a failed stop with a reason. The customer can cancel before pickup.
 3. **Track inventory.** In **Your listings**, set an available quantity on a published product. Leave it blank for unlimited stock. Orders reserve stock at checkout, including guest orders. Cancellation or rejection returns those units. Published products with five or fewer units appear in the merchant alert. Zero means sold out.
-4. **Review sales.** Buy a listing through the store and mark the order delivered. In **Sales**, check today, the last 7 days or the last 30 days and export the report as CSV. Sales use Phnom Penh dates, exclude delivery fees and reflect discounts. Best sellers show gross product sales before discounts. GrabFood merchants have the same inventory and sales tools.
+4. **Review sales.** Buy a listing through the store and complete the delivery. For food, mark it ready before pickup and use the customer’s PIN at handoff. In **Sales**, check today, the last 7 days or the last 30 days and export the report as CSV. Sales use Phnom Penh dates, exclude delivery fees and reflect discounts. Best sellers show gross product sales before discounts. GrabFood merchants have the same inventory and sales tools.
 
 Parcels can travel by motorcycle, rickshaw or car. Fares use straight-line estimates and simulated cash at pickup. Product sales and parcel fees are separate.
 

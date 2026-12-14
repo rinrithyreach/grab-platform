@@ -64,7 +64,13 @@ public class MerchantService(GrabDbContext db)
         merchant.MotorcycleLicensePlate = null;
         merchant.BusinessName = Text(r.BusinessName, 2, 120, "Business name");
         merchant.Email = string.IsNullOrWhiteSpace(r.Email) ? null : r.Email.Trim();
-        merchant.Address = Text(r.Address, 5, 300, "Business address");
+        var address = Text(r.Address, 5, 300, "Business address");
+        if (merchant.Address != address)
+        {
+            merchant.PickupLatitude = null;
+            merchant.PickupLongitude = null;
+        }
+        merchant.Address = address;
         merchant.City = Text(r.City, 2, 100, "City");
         merchant.Category = r.Service == MerchantServiceKind.GrabFood && string.IsNullOrWhiteSpace(r.Category)
             ? string.IsNullOrWhiteSpace(merchant.Category) ? "Food" : merchant.Category
@@ -78,12 +84,22 @@ public class MerchantService(GrabDbContext db)
         await db.Merchants.SingleOrDefaultAsync(x => x.UserId == userId, ct)
         ?? throw new ApiException(404, "Merchant profile was not found.");
 
-    public static MerchantPublicDto PublicProfile(Merchant m) => new(m.Id, m.Service, m.BusinessName,
-        m.ContactPhone, m.Email, m.Address, m.City, m.Category, m.Description, m.OpeningHours,
-        !(m.PausedUntil > DateTimeOffset.UtcNow) && BusinessHours.Open(m.OpeningHours, DateTimeOffset.UtcNow), m.PausedUntil > DateTimeOffset.UtcNow ? m.PausedUntil : null);
-    private static MerchantProfileDto Profile(Merchant m) => new(m.Id, m.Service, m.BusinessName,
-        m.OwnerName, m.ContactPhone, m.Email, m.Address, m.City, m.Category, m.Description, m.OpeningHours, m.MotorcycleLicensePlate,
-        m.Service == MerchantServiceKind.GrabRide && Enum.TryParse<RideVehicleType>(m.Category, out var type) ? type : null, m.Approval, m.ApprovalNote, m.CourierVehicle, m.PausedUntil);
+    public static MerchantPublicDto PublicProfile(Merchant m)
+    {
+        var pickup = FoodDelivery.Pickup(m);
+        return new(m.Id, m.Service, m.BusinessName,
+            m.ContactPhone, m.Email, m.Address, m.City, m.Category, m.Description, m.OpeningHours,
+            !(m.PausedUntil > DateTimeOffset.UtcNow) && BusinessHours.Open(m.OpeningHours, DateTimeOffset.UtcNow), m.PausedUntil > DateTimeOffset.UtcNow ? m.PausedUntil : null,
+            pickup.Latitude, pickup.Longitude);
+    }
+    private static MerchantProfileDto Profile(Merchant m)
+    {
+        var pickup = FoodDelivery.Pickup(m);
+        return new(m.Id, m.Service, m.BusinessName,
+            m.OwnerName, m.ContactPhone, m.Email, m.Address, m.City, m.Category, m.Description, m.OpeningHours, m.MotorcycleLicensePlate,
+            m.Service == MerchantServiceKind.GrabRide && Enum.TryParse<RideVehicleType>(m.Category, out var type) ? type : null, m.Approval, m.ApprovalNote, m.CourierVehicle, m.PausedUntil,
+            pickup.Latitude, pickup.Longitude);
+    }
     private static List<ChoiceView> Options(MerchantListing l) => l.Choices.OrderBy(v => v.Name)
         .Select(v => new ChoiceView(v.Id, v.Name, v.Price, v.Stock)).ToList();
     private static List<Guid> Gallery(MerchantListing l) => l.Gallery?.Split(',').Select(Guid.Parse).ToList() ?? [];
@@ -143,9 +159,17 @@ public class MerchantService(GrabDbContext db)
         var merchant = await Mine(userId, ct);
         if (merchant.Service == MerchantServiceKind.GrabRide)
             throw new ApiException(400, "GrabRide partners manage working days and hours instead of listings.");
-        if (file.Length is < 12 or > MaxImageBytes) throw new ApiException(400, "Choose a JPG, PNG or WebP image up to 2 MB.");
         if (await db.MerchantImages.CountAsync(x => x.MerchantId == merchant.Id, ct) >= 200)
             throw new ApiException(409, "The limit of 200 uploaded images has been reached.");
+        var image = await ReadImage(merchant.Id, file, ct);
+        db.MerchantImages.Add(image);
+        await db.SaveChangesAsync(ct);
+        return new(image.Id, ImageUrl(image.Id));
+    }
+
+    internal static async Task<MerchantImage> ReadImage(Guid merchantId, IFormFile file, CancellationToken ct)
+    {
+        if (file.Length is < 12 or > MaxImageBytes) throw new ApiException(400, "Choose a JPG, PNG or WebP image up to 2 MB.");
         using var buffer = new MemoryStream();
         await file.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
@@ -154,10 +178,7 @@ public class MerchantService(GrabDbContext db)
             : bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 ? "image/jpeg"
             : bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8) && bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8) ? "image/webp" : null;
         if (mime is null) throw new ApiException(400, "Only JPG, PNG and WebP image files are supported.");
-        var image = new MerchantImage { MerchantId = merchant.Id, Data = bytes, ContentType = mime };
-        db.MerchantImages.Add(image);
-        await db.SaveChangesAsync(ct);
-        return new(image.Id, ImageUrl(image.Id));
+        return new MerchantImage { MerchantId = merchantId, Data = bytes, ContentType = mime };
     }
 
     public async Task<MerchantListingDto> SaveListing(Guid userId, Guid? id, MerchantListingRequest r, CancellationToken ct)

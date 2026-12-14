@@ -1,5 +1,7 @@
 "use client";
 
+import ScheduledPickup, { RideStatusLabel } from "@/components/ScheduledPickup";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Ride } from "@/lib/api";
@@ -58,11 +60,12 @@ export default function RideBookingConfirmation({ initial, from, to, demo, guest
     <h2 className="mt-3 text-xl font-bold">{t("ride.requested")}</h2>
     <p className="mt-2 text-muted">{from} → {to}</p>
     <div role="status" aria-live="polite" className="mt-4 space-y-2 rounded-xl bg-brand-soft p-4">
-      <p className="font-bold text-brand">{t(`rides.${ride.status}`)}</p>
+      <p className="font-bold text-brand"><RideStatusLabel ride={ride} /></p>
       {ride.merchantName && <p className="text-sm">{t("ride.acceptedByMerchant", { name: ride.merchantName })}</p>}
       <p className="font-semibold">{money(ride.fare)}</p>
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.statusUnavailable")}</p>}
+    <ScheduledPickup ride={ride} />
     <CustomerRideTracking ride={ride} demo={demo} />
     {guestToken && !finished && <p className="mt-4 text-sm text-muted">{pick("Keep this page open to follow your ride. The driver will call the phone number you gave.", "សូមបើកទំព័រនេះទុក ដើម្បីតាមដានការជិះ។ អ្នកបើកបរនឹងហៅទៅលេខទូរសព្ទដែលអ្នកបានផ្ដល់។")}</p>}
     <div className="mt-6 flex flex-wrap justify-center gap-3">

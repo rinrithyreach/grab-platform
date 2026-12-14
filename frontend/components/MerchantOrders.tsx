@@ -1,5 +1,7 @@
 "use client";
 
+import { DeliveryPin, DropOffLink, FoodProgress } from "./FoodProgress";
+import { useNow } from "@/lib/clock";
 import { useState } from "react";
 import { ApiError, type MerchantOrder, type MerchantOrderStatus } from "@/lib/api";
 import { errorMessage, useAuth } from "@/lib/auth";
@@ -30,6 +32,9 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
   const { api } = useAuth();
   const { t, dateLocale, pick } = useT();
   const { controls, orders, replace, refresh, loading } = useOrderFeed(true, onPending);
+  const now = useNow();
+  const [prep, setPrep] = useState<Record<string, number>>({});
+  const [pins, setPins] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   async function dispatch(id: string) {
@@ -39,7 +44,7 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
     finally { setBusy(null); }
   }
 
-  async function move(order: MerchantOrder, status: MerchantOrderStatus) {
+  async function move(order: MerchantOrder, status: MerchantOrderStatus | "Ready") {
     if (status === "Rejected" && !(await confirmDialog({
       title: t(order.status === "Pending" ? "dialog.rejectOrder" : "dialog.cancelOrder"),
       message: t(order.status === "Pending" ? "merchant.order.rejectConfirm" : "merchant.order.cancelConfirm"),
@@ -49,12 +54,19 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
     }))) return;
     setBusy(order.id);
     try {
-      const updated = await api.updateMerchantOrder(order.id, status);
+      setError("");
+      const updated = status === "Ready"
+        ? await api.post<MerchantOrder>("merchants/orders/" + order.id + "/ready")
+        : await api.updateMerchantOrder(order.id, status, {
+          preparationMinutes: status === "Accepted" ? prep[order.id] ?? 20 : undefined,
+          deliveryPin: status === "Delivered" ? pins[order.id] : undefined,
+        });
+      if (status === "Delivered") setPins(current => ({ ...current, [order.id]: "" }));
       replace(updated);
       toast(t("merchant.order.updated"));
     } catch (err) {
       // 409: the customer cancelled or another tab already changed it.
-      toast(err instanceof ApiError && err.status === 409 ? t("merchant.order.changed") : errorMessage(err, t), "error");
+      toast(err instanceof ApiError && err.status === 409 && !order.requiresPin ? t("merchant.order.changed") : errorMessage(err, t), "error");
     } finally {
       setBusy(null);
       refresh();
@@ -73,6 +85,9 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           {orders.map((o) => {
             const next = NEXT[o.status];
+            const preparing = o.status === "Accepted" && !!o.estimatedReadyAt && !o.readyAt;
+            const tooEarly = !!o.scheduledFor && Date.parse(o.scheduledFor) > now + 30 * 60_000;
+            const verify = o.status === "OnTheWay" && !o.driverId && o.requiresPin;
             return (
               <article key={o.id} className={`card p-5 ${o.status === "Pending" ? "ring-2 ring-accent" : ""}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -97,11 +112,24 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
                 <div className="mt-3 space-y-1 rounded-xl bg-background p-3 text-sm">
                   <p><span className="font-semibold">{t("merchant.order.customer")}:</span> {o.customerName}{o.customerPhone && <> · <a className="text-brand underline" href={`tel:${o.customerPhone}`}>{o.customerPhone}</a></>}</p>
                   <p>📍 {o.deliveryAddress}</p>
+                  <DropOffLink lat={o.deliveryLatitude} lng={o.deliveryLongitude} />
                   {o.note && <p className="text-muted">📝 {o.note}</p>}
                 </div>
+                <FoodProgress order={o} />
+                {o.service === "GrabFood" && o.status === "Pending" && <label className="label mt-3 block">
+                  {pick("Preparation time in minutes", "ពេលរៀបចំជានាទី")}
+                  <select className="input mt-1" value={prep[o.id] ?? 20} onChange={e => setPrep({ ...prep, [o.id]: Number(e.target.value) })}>
+                    {[5, 10, 15, 20, 30, 45, 60, 90, 120].map(minutes => <option key={minutes}>{minutes}</option>)}
+                  </select>
+                </label>}
+                {preparing && <button type="button" disabled={!!busy || tooEarly} className="btn-primary mr-2 mt-3 text-sm" onClick={() => move(o, "Ready")}>
+                  {pick("Mark ready for pickup","រួចរាល់សម្រាប់ការទទួល")}
+                </button>}
+                {tooEarly && o.status === "Accepted" && <p className="mt-2 text-xs text-muted">{pick("Pickup opens 30 minutes before delivery.", "អាចមកទទួលមុនពេលដឹក ៣០ នាទី។")}</p>}
+                {verify && <DeliveryPin value={pins[o.id] ?? ""} onChange={pin => setPins({ ...pins, [o.id]: pin })} />}
                 {o.refundStatus && <p className="mt-3 text-sm">{pick("Refund","សងប្រាក់")} · {o.refundStatus}</p>}
                 {o.status === "Accepted" && o.service === "GrabFood" && !o.driverId &&
-                  <button className="btn-outline mt-3 text-sm" disabled={!!busy || o.driverRequested} onClick={() => dispatch(o.id)}>
+                  <button className="btn-outline mt-3 text-sm" disabled={!!busy || tooEarly || o.driverRequested} onClick={() => dispatch(o.id)}>
                     {o.driverRequested ? pick("Waiting for driver","រង់ចាំអ្នកដឹក") : pick("Request a driver","ស្នើសុំអ្នកដឹក")}</button>}
                 {o.deliveryIssue && <p role="status" className="my-3 text-amber-700">{o.deliveryIssue}</p>}
                 {o.driverId && next && <button type="button" disabled={!!busy} className="btn-outline mt-3" onClick={async () => {
@@ -115,7 +143,7 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
                 {o.driverId && next && <p className="mt-3 text-sm text-brand">{pick("Assigned driver will update delivery","អ្នកដឹកនឹងធ្វើបច្ចុប្បន្នភាព")}</p>}
                 {next && !o.driverId && (
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="button" className="btn-primary h-9 text-sm" disabled={busy === o.id} onClick={() => void move(o, next.status)}>{t(next.label)}</button>
+                    <button type="button" className="btn-primary h-9 text-sm" disabled={!!busy || preparing || (o.status === "Accepted" && tooEarly) || (verify && pins[o.id]?.length !== 6)} onClick={() => void move(o, next.status)}>{t(next.label)}</button>
                     <button type="button" className="btn-outline h-9 text-sm hover:text-red-600" disabled={busy === o.id} onClick={() => void move(o, "Rejected")}>{t(o.status === "Pending" ? "merchant.order.reject" : "merchant.order.cancel")}</button>
                   </div>
                 )}

@@ -48,6 +48,7 @@ public class Ride
     public double PickupLongitude { get; set; }
     public double DestinationLatitude { get; set; }
     public double DestinationLongitude { get; set; }
+    public DateTimeOffset? ScheduledFor { get; set; }
     public bool Expired { get; set; }
     public bool DistancePriced { get; set; }
     public decimal Fare { get; set; }

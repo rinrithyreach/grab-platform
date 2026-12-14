@@ -150,6 +150,7 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     "@/lib/clock": dataModule('export const useNow = () => 0;'),
     "./MerchantProfileFields": fields, "./RideWorkSchedule": await scheduleComponent(),
     "./MerchantRideRequests": dataModule('export default () => null;'),
+    "./FoodLocation": dataModule("export const RestaurantLocation = () => null;"),
     "./MerchantOrders": dataModule('export default () => null;'),
     "./MerchantSalesPanel": dataModule('export default () => null;'),
     "./CourierPanel": dataModule('export default () => null;'),

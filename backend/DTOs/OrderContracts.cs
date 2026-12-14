@@ -15,9 +15,13 @@ public record PlaceOrderRequest(
     [StringLength(500)] string? Note,
     [property: JsonRequired] [EnumDataType(typeof(OrderPaymentMethod))] OrderPaymentMethod PaymentMethod,
     [StringLength(32)] string? PromoCode = null, [Range(0, 100000000)] decimal? ExpectedTotal = null,
-    [EnumDataType(typeof(PaymentCurrency))] PaymentCurrency? Currency = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false);
+    [EnumDataType(typeof(PaymentCurrency))] PaymentCurrency? Currency = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false,
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null);
 
-public record OrderStatusRequest([property: JsonRequired] [EnumDataType(typeof(MerchantOrderStatus))] MerchantOrderStatus Status);
+public record OrderStatusRequest([property: JsonRequired] [EnumDataType(typeof(MerchantOrderStatus))] MerchantOrderStatus Status,
+    [Range(5, 120)] int PreparationMinutes = 20, [StringLength(6)] string? DeliveryPin = null);
+
+public record DeliveryConfirmation([StringLength(6)] string? DeliveryPin);
 
 public record GuestOrderRequest([Required] PlaceOrderRequest Order,
     [Required, StringLength(120, MinimumLength = 2)] string ContactName,
@@ -35,12 +39,15 @@ public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, Me
     decimal Discount = 0, decimal CodeDiscount = 0, string? PromoCode = null,
     PaymentCurrency Currency = PaymentCurrency.USD, decimal ExchangeRate = Currencies.KhrPerUsd, long TotalKhr = 0,
     bool DriverRequested = false, Guid? DriverId = null, RideDriverLocationDto? DriverLocation = null,
-    string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0);
+    string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0,
+    double? DistanceKm = null, DateTimeOffset? EstimatedReadyAt = null, DateTimeOffset? ReadyAt = null,
+    DateTimeOffset? EstimatedDeliveryAt = null, string? DeliveryPin = null, bool RequiresPin = false, bool Expired = false,
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null);
 
 public static class OrderLimits
 {
     public const int MaxLines = 30;
     public const int MaxQuantity = 50;
-    /// <summary>Same flat demo fee as the frontend (lib/brand.ts DELIVERY_FEE).</summary>
+    /// <summary>Default for partner stores without a configured pickup point.</summary>
     public const decimal DeliveryFee = 1.50m;
 }
