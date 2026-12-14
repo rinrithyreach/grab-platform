@@ -7,6 +7,8 @@ public class Merchant
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public MerchantServiceKind Service { get; set; }
+    public string Approval { get; set; } = "Pending";
+    public string? ApprovalNote { get; set; }
     public string BusinessName { get; set; } = "";
     public string OwnerName { get; set; } = "";
     public string ContactPhone { get; set; } = "";
@@ -15,6 +17,8 @@ public class Merchant
     public string City { get; set; } = "";
     public string Category { get; set; } = "";
     public string Description { get; set; } = "";
+    public DeliveryVehicleType CourierVehicle { get; set; }
+    public DateTimeOffset? PausedUntil { get; set; }
     public string OpeningHours { get; set; } = "";
     public string? MotorcycleLicensePlate { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -28,6 +32,8 @@ public class MerchantListing
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
     public decimal Price { get; set; }
+    public List<ProductChoice> Choices { get; set; } = [];
+    public string? Gallery { get; set; }
     public Guid ImageId { get; set; }
     public Guid? CategoryId { get; set; }
     public ProductCategory? Category { get; set; }

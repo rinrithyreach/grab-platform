@@ -1,6 +1,6 @@
-export const ADMIN_SECTIONS = ["overview", "users", "merchants", "listings", "categories", "promotions", "rides", "orders", "express", "deliveries", "drivers", "payments", "reviews", "audit", "settings", "team", "roles", "profile"] as const;
+export const ADMIN_SECTIONS = ["overview", "analytics", "support", "refunds", "users", "merchants", "listings", "categories", "promotions", "rides", "orders", "express", "deliveries", "drivers", "payments", "reviews", "audit", "settings", "team", "roles", "profile"] as const;
 export type AdminSection = typeof ADMIN_SECTIONS[number];
-export type AdminResource = Exclude<AdminSection, "overview" | "settings" | "team" | "roles" | "profile" | "promotions" | "categories">;
+export type AdminResource = Exclude<AdminSection, "analytics" | "support" | "refunds" | "overview" | "settings" | "team" | "roles" | "profile" | "promotions" | "categories">;
 export interface AdminRecord { id: string; [key: string]: unknown }
 export interface AdminPage { items: AdminRecord[]; total: number; page: number; pageSize: number }
 export interface AdminOverview {

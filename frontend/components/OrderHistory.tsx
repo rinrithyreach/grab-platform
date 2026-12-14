@@ -15,7 +15,8 @@ import { formatPaid } from "@/lib/currency";
 import { askReplaceCart, withReplaceConfirm } from "@/lib/dialog";
 import { useT, type MessageKey } from "@/lib/i18n";
 import RideMap from "./RideMap";
-import { PartnerOrderList, usePartnerOrders } from "./PartnerOrders";
+import { PartnerOrderList } from "./PartnerOrders";
+import { useOrderFeed } from "./OrderFilters";
 import GuestOrderReceipt from "./GuestOrderReceipt";
 import { ListSkeleton } from "./Skeleton";
 
@@ -140,7 +141,7 @@ function RateOrder({ order, onDone }: { order: Order; onDone: () => void }) {
 export default function OrderHistory() {
   const params = useSearchParams();
   const placed = params.get("placed");
-  const partner = usePartnerOrders();
+  const partner = useOrderFeed(false);
   const { t, dateLocale } = useT();
   const lineText = useLineText();
   const router = useRouter();
@@ -161,13 +162,13 @@ export default function OrderHistory() {
     setPanel((p) => (p?.id === id && p.kind === kind ? null : { id, kind }));
   const isOpen = (id: string, kind: string) => panel?.id === id && panel.kind === kind;
 
-  const storeOrders = <PartnerOrderList orders={partner.orders} error={partner.error} placed={params.get("partner")} onChanged={partner.replace} />;
+  const storeOrders = <>{partner.controls}<PartnerOrderList orders={partner.orders} error={false} placed={params.get("partner")} onChanged={partner.replace} /></>;
 
   const guestOrder = params.get("guest");
   if (guestOrder) return <GuestOrderReceipt key={guestOrder} id={guestOrder} />;
 
   if (!orders.length) {
-    if (partner.orders.length || partner.error) return storeOrders;
+    if (partner.orders.length || partner.error || partner.loading || partner.filtered) return storeOrders;
     // Just checked out: the new store order is still loading.
     if (params.get("partner")) return <ListSkeleton count={1} className="mt-6 grid gap-4" />;
     return (

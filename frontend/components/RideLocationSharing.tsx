@@ -6,16 +6,16 @@ import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/i18n";
 import type { LocationFailure } from "@/lib/merchant-location";
 
-type SharingTarget = { ride: Ride; parcelId?: never } | { parcelId: string; ride?: never };
-export default function RideLocationSharing({ ride, parcelId, onLocation }: SharingTarget & { onLocation?: (location: RideDriverLocation | null) => void }) {
+type SharingTarget = { ride: Ride; parcelId?: never; orderId?: never } | { parcelId: string; ride?: never; orderId?: never } | { orderId: string; ride?: never; parcelId?: never };
+export default function RideLocationSharing({ ride, parcelId, orderId, onLocation }: SharingTarget & { onLocation?: (location: RideDriverLocation | null) => void }) {
   const { api } = useAuth();
   const { t } = useT();
   const [sharing, setSharing] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<LocationFailure | "network" | "stopError" | null>(null);
   const [stopping, setStopping] = useState(false);
-  const active = !!parcelId || ride?.status === "Accepted" || ride?.status === "InProgress";
-  const id = ride?.id ?? parcelId!;
+  const active = !!orderId || !!parcelId || ride?.status === "Accepted" || ride?.status === "InProgress";
+  const id = ride?.id ?? orderId ?? parcelId!;
 
   useEffect(() => {
     if (!sharing || !active) return;
@@ -29,7 +29,8 @@ export default function RideLocationSharing({ ride, parcelId, onLocation }: Shar
       busy = true;
       lastSent = Date.now();
       try {
-        if (parcelId) await api.updateParcelLocation(id, latest, ctrl.signal);
+        if (orderId) await api.updateFoodLocation(id, latest, ctrl.signal);
+        else if (parcelId) await api.updateParcelLocation(id, latest, ctrl.signal);
         else await api.updateRideLocation(id, latest, ctrl.signal);
         if (!ctrl.signal.aborted) { setSent(true); setError(null); }
       } catch { if (!ctrl.signal.aborted) setError("network"); }
@@ -53,7 +54,7 @@ export default function RideLocationSharing({ ride, parcelId, onLocation }: Shar
     // Re-send a recent fix while stationary; old fixes must become visibly stale.
     const timer = setInterval(() => { void publish(); }, 3000);
     return () => { ctrl.abort(); navigator.geolocation.clearWatch(watch); clearInterval(timer); };
-  }, [api, id, parcelId, active, sharing, onLocation]);
+  }, [api, id, parcelId, orderId, active, sharing, onLocation]);
 
   function start() {
     if (!window.isSecureContext) { setError("insecure"); return; }
@@ -65,7 +66,8 @@ export default function RideLocationSharing({ ride, parcelId, onLocation }: Shar
     setSharing(false); setStopping(true); setError(null);
     onLocation?.(null);
     try {
-      if (parcelId) await api.updateParcelLocation(id, null);
+      if (orderId) await api.updateFoodLocation(id, null);
+      else if (parcelId) await api.updateParcelLocation(id, null);
       else await api.stopRideLocation(id);
       setSent(false);
     }

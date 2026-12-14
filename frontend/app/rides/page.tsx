@@ -51,7 +51,7 @@ export default function MyRidesPage() {
 }
 
 function MyRidesContent() {
-  const { user, ready } = useAuth();
+  const { api, user, ready } = useAuth();
   const service = useRideService();
   const { t, pick, dateLocale } = useT();
   const [rides, setRides] = useState<RideView[] | null>(null);
@@ -188,12 +188,14 @@ function MyRidesContent() {
                 <div className="text-right">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${BADGE[r.status]}`}>
                     {ACTIVE.includes(r.status) && <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current align-middle" aria-hidden />}
-                    {t(`rides.${r.status}`)}
+                    {r.expired ? pick("Expired","ផុតកំណត់") : t(`rides.${r.status}`)}
                   </span>
                   <p className="mt-1 font-bold">{money(r.fare)}</p>
                 </div>
               </div>
 
+              {service?.mode === "live" && user?.role === "Customer" && (r.status === "Accepted" || r.status === "InProgress") &&
+                <Link className="btn-outline mt-2 text-sm" href={"/messages#"+r.id}>{pick("Ride chat","សារធ្វើដំណើរ")}</Link>}
               {(service?.mode === "demo" || user?.role === "Customer") && <CustomerRideTracking ride={r} demo={service?.mode === "demo"} />}
               {service?.mode === "live" && user?.role === "Driver" && (r.status === "Accepted" || r.status === "InProgress") && <MerchantRideNavigation ride={r} />}
               <div className="mt-4 flex flex-wrap gap-2">
@@ -209,7 +211,7 @@ function MyRidesContent() {
                     {t("rides.pay", { amount: money(r.fare) })}
                   </button>
                 ))}
-                {r.status === "Completed" && r.driverId && !r.reviewed && !reviewed.has(r.id) && reviewing !== r.id && (service?.mode === "demo" || user?.role === "Customer") && (
+                {r.status === "Completed" && (r.driverId || r.merchantId) && !r.reviewed && !reviewed.has(r.id) && reviewing !== r.id && (service?.mode === "demo" || user?.role === "Customer") && (
                   <button className="btn-outline h-9 text-sm" onClick={() => setReviewing(r.id)}>{t("rides.rate")}</button>
                 )}
                 {(r.reviewed || reviewed.has(r.id)) && <span className="rounded-full bg-background px-3 py-1.5 text-sm text-muted">{t("rides.reviewed")}</span>}
@@ -220,7 +222,8 @@ function MyRidesContent() {
                   busy={busy}
                   onCancel={() => setReviewing(null)}
                   onSubmit={(rating, comment) => act(async () => {
-                    await service!.review(r.id, rating, comment || undefined);
+                    if (r.merchantId) await api.addFeedback({ rideId: r.id, rating, comment });
+                    else await service!.review(r.id, rating, comment || undefined);
                     setReviewed((ids) => new Set([...ids, r.id]));
                     setReviewing(null);
                   }, t("rides.thanks"))}

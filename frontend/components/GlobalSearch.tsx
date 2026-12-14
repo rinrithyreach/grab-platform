@@ -3,11 +3,14 @@
 /** Home-page search across restaurants and dishes, in English or Khmer. */
 import Image from "next/image";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { money } from "@/lib/brand";
 import { STORES } from "@/lib/catalog";
 import { useT } from "@/lib/i18n";
 import { matchesSearch } from "@/lib/search";
+import { useAuth } from "@/lib/auth";
+import type { MerchantOffer } from "@/lib/api";
+import { merchantProductTitle, translatedSearch } from "@/lib/merchant-content";
 import Icon from "./Icon";
 
 const MAX_STORES = 4;
@@ -23,10 +26,24 @@ const POPULAR = (() => {
 })();
 
 export default function GlobalSearch({ className = "mx-auto mt-10 max-w-3xl px-4" }: { className?: string }) {
-  const { t, pick } = useT();
+  const { t, pick, lang } = useT();
+  const { api } = useAuth();
   const [q, setQ] = useState("");
   const resultsId = useId();
   const query = q.trim();
+  const [result, setResult] = useState<{ query: string; rows: MerchantOffer[]; error?: boolean }>();
+  useEffect(() => {
+    if (!query) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const groups = await Promise.all([query, ...translatedSearch(query)].map(term => api.searchOffers(term, ctrl.signal)));
+        if (!ctrl.signal.aborted) setResult({ query, rows: [...new Map(groups.flat().map(row => [row.id, row])).values()] });
+      } catch { if (!ctrl.signal.aborted) setResult({ query, rows: [], error: true }); }
+    }, 250);
+    return () => { ctrl.abort(); clearTimeout(timer); };
+  }, [query, api]);
+  const live = result?.query === query ? result : null;
 
   const stores = query ? STORES.filter((s) => s.kind === "food" && matchesSearch(query, s.name, s.cuisine, s.km?.cuisine)).slice(0, MAX_STORES) : [];
   const items = query
@@ -40,7 +57,7 @@ export default function GlobalSearch({ className = "mx-auto mt-10 max-w-3xl px-4
         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted"><Icon name="search" /></span>
         <input
           id="global-search"
-          type="search"
+          type="search" maxLength={120}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t("search.placeholder")}
@@ -57,7 +74,19 @@ export default function GlobalSearch({ className = "mx-auto mt-10 max-w-3xl px-4
       <div id={resultsId} aria-live="polite">
         {query && (
           <div className="card mt-3 p-2">
-            {!stores.length && !items.length && <p className="p-4 text-center text-muted">{t("search.none", { q: q.trim() })}</p>}
+            {!live ? <p className="p-3 text-sm text-muted">{t("common.loading")}</p> :
+              live.error ? <p className="p-3 text-sm text-muted">{t("merchant.unavailable")}</p> :
+              live.rows.length > 0 && <div>
+                <h2 className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted">{pick("Local merchants", "អាជីវករក្នុងស្រុក")}</h2>
+                {live.rows.slice(0, 8).map(row => <div key={row.id} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-brand-soft">
+                  <div className="min-w-0">
+                    <Link href={`/partners/${row.merchant.id}/products/${row.id}`} className="block truncate font-semibold hover:underline">{merchantProductTitle(row.title, lang, row.merchant.service)}</Link>
+                    <Link href={`/partners/${row.merchant.id}`} className="text-sm text-muted hover:underline">{row.merchant.businessName} · {row.merchant.service}</Link>
+                  </div>
+                  <span className="shrink-0 text-sm font-bold text-brand">{row.stock === 0 ? pick("Sold out","អស់ពីស្តុក") : money(row.price)}</span>
+                </div>)}
+              </div>}
+            {live && !live.error && !live.rows.length && !stores.length && !items.length && <p className="p-4 text-center text-muted">{t("search.none", { q: q.trim() })}</p>}
 
             {stores.length > 0 && (
               <>

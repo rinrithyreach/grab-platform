@@ -53,13 +53,19 @@ builder.Services.AddScoped<ICommerceService, CommerceService>();
 builder.Services.AddScoped<MerchantService>();
 builder.Services.AddScoped<BannerService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<WalletService>();
+builder.Services.AddHttpClient<BakongClient>(client => client.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<PromotionService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<DeliveryService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
-builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+builder.Services.AddSingleton<PushKeys>();
+builder.Services.AddHostedService<BookingWorker>();
+builder.Services.AddDataProtection();
+builder.Services.AddControllers(o => o.Filters.Add<BookingFilter>()).AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.MapInboundClaims = false;
@@ -86,7 +92,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddCors(o => o.AddPolicy("frontend", p => p.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
-    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
+    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token", "Idempotency-Key").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -108,7 +114,7 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
-    o.SwaggerDoc("v1", new OpenApiInfo { Title = "Grab Platform API", Version = "v1", Description = "University demo. Flat development fares and payments are simulated." });
+    o.SwaggerDoc("v1", new OpenApiInfo { Title = "Grab Platform API", Version = "v1", Description = "University demo. Distance-based fares. Wallet funding uses the configured payment provider." });
     o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT" });
     o.AddSecurityRequirement(document => new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] });
 });

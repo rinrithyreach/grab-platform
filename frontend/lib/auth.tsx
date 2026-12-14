@@ -135,6 +135,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout: () => {
       // Lets the notification watcher say "logged out" instead of "session expired" (LOGOUT_EVENT in lib/notifications.ts).
       try { window.dispatchEvent(new window.Event("grab:logout")); } catch { /* only affects the toast wording */ }
+      try {
+        const endpoint=localStorage.getItem("alerts-endpoint");
+        if (endpoint && user && localStorage.getItem("alerts-owner")===user.id) {
+          void api.post("push",{endpoint}).catch(()=>{});
+          localStorage.removeItem("alerts-owner");
+          localStorage.removeItem("alerts-endpoint");
+          if ("serviceWorker" in navigator) void navigator.serviceWorker.getRegistration("/")
+            .then(worker=>worker?.pushManager.getSubscription()).then(sub=>sub?.endpoint===endpoint && sub.unsubscribe()).catch(()=>{});
+        }
+      } catch { /* Browser storage may be unavailable. */ }
       api.logout(); saveSession(null); setUser(null);
     },
   }), [api, user, ready, online, checkOnline]);

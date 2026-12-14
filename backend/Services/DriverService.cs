@@ -7,6 +7,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Grab.Api.Services;
 public class DriverService(GrabDbContext db, AdminAccessService access) : IDriverService
 {
+    public static RideVehicleType Vehicle(string type) => type.Trim().ToLowerInvariant() switch
+    {
+        "car" or "classic" or "sedan" => RideVehicleType.Classic,
+        "rickshaw" or "tuktuk" or "tuk tuk" or "tuk-tuk" => RideVehicleType.Rickshaw,
+        _ => RideVehicleType.Motorcycle
+    };
+
     public async Task<List<DriverDto>> Available(Guid viewerId, Role viewerRole, CancellationToken ct)
     {
         var showDetails = viewerRole == Role.Admin;
@@ -25,6 +32,9 @@ public class DriverService(GrabDbContext db, AdminAccessService access) : IDrive
             || await db.MerchantOrders.AnyAsync(x => x.CustomerId == user.Id, ct)
             || await db.ParcelDeliveries.AnyAsync(x => x.CustomerId == user.Id, ct))
             throw new ApiException(409, "Use a dedicated customer account with no ride or order history for driver onboarding.");
+        if (await db.Wallets.AnyAsync(w => w.UserId == user.Id && w.Balance > 0, ct)
+            || await db.WalletTopUps.AnyAsync(t => t.UserId == user.Id && t.Status == "pending", ct))
+            throw new ApiException(409, "Choose an account without a wallet balance or pending top-ups.");
         if (string.IsNullOrWhiteSpace(r.VehicleType) || string.IsNullOrWhiteSpace(r.VehiclePlate)) throw new ApiException(400, "Vehicle details are required.");
         var d = new Driver { UserId = user.Id, VehicleType = r.VehicleType.Trim(), VehiclePlate = r.VehiclePlate.Trim().ToUpperInvariant() };
         user.Role = Role.Driver;

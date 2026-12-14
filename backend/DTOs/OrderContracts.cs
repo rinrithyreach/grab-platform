@@ -6,7 +6,7 @@ namespace Grab.Api.DTOs;
 
 public record OrderItemRequest(
     [property: JsonRequired] Guid ListingId,
-    [property: JsonRequired] [Range(1, OrderLimits.MaxQuantity)] int Quantity);
+    [property: JsonRequired] [Range(1, OrderLimits.MaxQuantity)] int Quantity, Guid? ChoiceId = null);
 
 public record PlaceOrderRequest(
     [property: JsonRequired] Guid MerchantId,
@@ -15,7 +15,7 @@ public record PlaceOrderRequest(
     [StringLength(500)] string? Note,
     [property: JsonRequired] [EnumDataType(typeof(OrderPaymentMethod))] OrderPaymentMethod PaymentMethod,
     [StringLength(32)] string? PromoCode = null, [Range(0, 100000000)] decimal? ExpectedTotal = null,
-    [EnumDataType(typeof(PaymentCurrency))] PaymentCurrency? Currency = null);
+    [EnumDataType(typeof(PaymentCurrency))] PaymentCurrency? Currency = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false);
 
 public record OrderStatusRequest([property: JsonRequired] [EnumDataType(typeof(MerchantOrderStatus))] MerchantOrderStatus Status);
 
@@ -25,7 +25,7 @@ public record GuestOrderRequest([Required] PlaceOrderRequest Order,
 
 public record GuestOrderResponse(MerchantOrderDto Order, string AccessToken);
 
-public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal);
+public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null);
 
 /// <summary>Contact details are available to the owner of the receipt and the fulfilling merchant.</summary>
 public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, MerchantServiceKind Service,
@@ -33,7 +33,9 @@ public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, Me
     decimal Subtotal, decimal DeliveryFee, decimal Total, string DeliveryAddress, string Note,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? CustomerName, string? CustomerPhone,
     decimal Discount = 0, decimal CodeDiscount = 0, string? PromoCode = null,
-    PaymentCurrency Currency = PaymentCurrency.USD, decimal ExchangeRate = Currencies.KhrPerUsd, long TotalKhr = 0);
+    PaymentCurrency Currency = PaymentCurrency.USD, decimal ExchangeRate = Currencies.KhrPerUsd, long TotalKhr = 0,
+    bool DriverRequested = false, Guid? DriverId = null, RideDriverLocationDto? DriverLocation = null,
+    string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0);
 
 public static class OrderLimits
 {

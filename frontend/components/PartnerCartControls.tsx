@@ -19,7 +19,8 @@ const roundBtn = "grid h-9 w-9 place-items-center rounded-full font-bold disable
  * Choose a quantity before adding a product from its detail page. Existing cart limits still apply.
  * `buyNow` (GrabExpress) adds a second button that adds the quantity and goes straight to the cart.
  */
-export function PartnerProductPurchase({ offer, buyNow = false }: { offer: MerchantOffer; buyNow?: boolean }) {
+export function PartnerProductPurchase({ offer: product, buyNow = false }: { offer: MerchantOffer; buyNow?: boolean }) {
+  const offer = product.cartKey ? { ...product,id:product.cartKey } : product;
   const { t, lang, pick } = useT();
   const router = useRouter();
   const cart = usePartnerCart(); const [quantity, setQuantity] = useState(1);
@@ -81,7 +82,8 @@ export function PartnerAddButton({ offer }: { offer: MerchantOffer }) {
  * Phones and tablets: price and Add to cart pinned above the bottom navigation, so buying never needs scrolling back up.
  * Once the product is in the cart it also links to the cart with the count.
  */
-export function PartnerStickyBuyBar({ offer, title }: { offer: MerchantOffer; title: string }) {
+export function PartnerStickyBuyBar({ offer: product, title }: { offer: MerchantOffer; title: string }) {
+  const offer = product.cartKey ? { ...product,id:product.cartKey } : product;
   const { t, pick } = useT();
   const cart = usePartnerCart();
   const inCart = cart.merchantId === offer.merchant.id ? cart.lines.find((l) => l.listingId === offer.id)?.qty ?? 0 : 0;

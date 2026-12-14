@@ -8,14 +8,14 @@ using Grab.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Grab.Api.Services;
-public class RideService(GrabDbContext db, IConfiguration config, PlatformSettingsService platform, AdminAccessService access) : IRideService
+public class RideService(GrabDbContext db, PlatformSettingsService platform, AdminAccessService access) : IRideService
 {
     private static RideVehicleType MerchantVehicleType(Merchant merchant) =>
         Enum.TryParse<RideVehicleType>(merchant.Category, out var selected) && Enum.IsDefined(selected)
             ? selected : RideVehicleType.Motorcycle;
 
     private async Task<Merchant> RideMerchant(Guid userId, CancellationToken ct) =>
-        await db.Merchants.SingleOrDefaultAsync(m => m.UserId == userId && m.Service == MerchantServiceKind.GrabRide, ct)
+        await db.Merchants.SingleOrDefaultAsync(m => m.UserId == userId && m.Approval == "Approved" && m.Service == MerchantServiceKind.GrabRide, ct)
         ?? throw new ApiException(403, "Only registered GrabRide merchants can receive ride requests.");
 
     public async Task<MerchantRideInboxDto> MerchantInbox(Guid userId, CancellationToken ct)
@@ -50,7 +50,7 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
             if (previous.Accepted == accept) return await MerchantInbox(userId, ct);
             throw new ApiException(409, "You have already responded to this request.");
         }
-        if (ride.Status != RideStatus.Pending || ride.DriverId is not null || ride.MerchantId is not null)
+        if (ride.CreatedAt <= DateTimeOffset.UtcNow.AddMinutes(-15) || ride.Status != RideStatus.Pending || ride.DriverId is not null || ride.MerchantId is not null)
             throw new ApiException(409, "This ride request is no longer available.");
         if (ride.VehicleType != MerchantVehicleType(merchant))
             throw new ApiException(403, "This ride requires a different vehicle type.");
@@ -121,10 +121,17 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
         if (r.PickupLatitude == r.DestinationLatitude && r.PickupLongitude == r.DestinationLongitude)
             throw new ApiException(400, "Pickup and destination must be different locations.");
         if (!Enum.IsDefined(r.VehicleType)) throw new ApiException(400, "Choose Motorcycle, Rickshaw or Classic.");
+        var km = (decimal)DeliveryPricing.Kilometres(r.PickupLatitude, r.PickupLongitude, r.DestinationLatitude, r.DestinationLongitude);
+        var (start, rate) = r.VehicleType switch
+        {
+            RideVehicleType.Motorcycle => (0.75m, 0.35m),
+            RideVehicleType.Rickshaw => (1.25m, 0.55m),
+            _ => (2m, 0.85m)
+        };
         return new Ride { CustomerId = customerId, PickupLocation = r.PickupLocation.Trim(), Destination = r.Destination.Trim(),
             PickupLatitude = r.PickupLatitude, PickupLongitude = r.PickupLongitude,
             DestinationLatitude = r.DestinationLatitude, DestinationLongitude = r.DestinationLongitude,
-            Fare = config.GetValue<decimal>("Pricing:DevelopmentFlatFareUsd", 5), VehicleType = r.VehicleType };
+            DistancePriced = true, Fare = decimal.Round(start + rate * km, 2, MidpointRounding.AwayFromZero), VehicleType = r.VehicleType };
     }
     public async Task<List<RideDto>> List(Guid userId, Role role, bool mine, int page, CancellationToken ct)
     {
@@ -134,7 +141,8 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
         if (role == Role.Driver)
         {
             var driver = await db.Drivers.SingleOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new ApiException(403, "Driver profile required.");
-            q = q.Where(x => x.DriverId == driver.Id || (!mine && x.Status == RideStatus.Pending));
+            var vehicle = DriverService.Vehicle(driver.VehicleType);
+            q = q.Where(x => x.DriverId == driver.Id || (!mine && x.Status == RideStatus.Pending && x.VehicleType == vehicle));
         }
         if (role == Role.Merchant)
         {
@@ -142,7 +150,12 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
             q = q.Where(r => r.MerchantId == merchant.Id);
         }
         var rides = await q.OrderByDescending(x => x.CreatedAt).Skip((page - 1) * 50).Take(50).ToListAsync(ct);
-        return rides.Select(x => x.Dto()).ToList();
+        if (role != Role.Customer) return rides.Select(x => x.Dto()).ToList();
+        var ids = rides.Select(x => x.Id).ToList();
+        var reviewed = await db.Reviews.Where(x => x.CustomerId == userId && ids.Contains(x.RideId)).Select(x => x.RideId)
+            .Concat(db.MerchantFeedback.Where(x => x.CustomerId == userId && x.RideId.HasValue && ids.Contains(x.RideId.Value)).Select(x => x.RideId!.Value))
+            .ToListAsync(ct);
+        return rides.Select(x => x.Dto() with { Reviewed = reviewed.Contains(x.Id) }).ToList();
     }
     public async Task<RideDto> Get(Guid userId, Role role, Guid id, CancellationToken ct)
     {
@@ -151,6 +164,13 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
         var driverOwns = role == Role.Driver && await db.Drivers.AnyAsync(x => x.Id == ride.DriverId && x.UserId == userId, ct);
         var merchantOwns = role == Role.Merchant && ride.Merchant?.UserId == userId && ride.Merchant.Service == MerchantServiceKind.GrabRide;
         if (role != Role.Admin && ride.CustomerId != userId && !driverOwns && !merchantOwns) throw new ApiException(404, "Ride not found.");
+        if (role == Role.Customer && ride.Status == RideStatus.Completed)
+        {
+            var reviewed = ride.MerchantId.HasValue
+                ? await db.MerchantFeedback.AnyAsync(f => f.RideId == id && f.CustomerId == userId, ct)
+                : await db.Reviews.AnyAsync(r => r.RideId == id && r.CustomerId == userId, ct);
+            return ride.Dto() with { Reviewed = reviewed };
+        }
         return ride.Dto();
     }
     public async Task<RideDto> Transition(Guid userId, Role role, Guid id, RideStatus next, CancellationToken ct)
@@ -168,6 +188,8 @@ public class RideService(GrabDbContext db, IConfiguration config, PlatformSettin
         {
             if (ride.Status == RideStatus.Pending && next == RideStatus.Accepted)
             {
+                if (ride.CreatedAt <= DateTimeOffset.UtcNow.AddMinutes(-15)) throw new ApiException(409,"This request expired.");
+                if (ride.VehicleType != DriverService.Vehicle(driver.VehicleType)) throw new ApiException(403, "This ride requires another vehicle.");
                 if (!driver.IsAvailable) throw new ApiException(409, "Driver is already on a ride.");
                 ride.DriverId = driver.Id;
                 driver.IsAvailable = false;

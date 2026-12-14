@@ -1,12 +1,14 @@
 # Grab Platform backend
 
+Run `dotnet ef database update --project backend` from the repository root before starting the updated API. See the [ten-phase walkthrough](../OPERATIONS.md) for `PlatformOperations` and `FulfillmentAndGrowth`, merchant approvals, dispatch, recovery, the SQL wallet, optional Bakong configuration and analytics.
+
 .NET 10 controller API with EF Core SQL Server, Windows Authentication, PasswordHasher, JWT roles, Swagger, and SQL-backed integration tests. Read [frontend analysis/API mapping](FRONTEND_ANALYSIS.md), [API contracts](API_DOCUMENTATION.md), and [database ERD](DATABASE_ERD.md).
 
 The frontend provides Ride, Food and Express customer pages (Express replaces Mart). Authentication, live rides, merchant publishing and parcel delivery use dedicated SQL tables. The website supports motorcycle courier dispatch, optional GPS sharing and per-stop delivery PINs. Older signed-in demo records remain in AccountData. See the [feature walkthrough](../README.md#try-the-new-features) for merchant stock and sales reporting. See [shared setup](../SHARED_SETUP.md) for multiple PCs/phones, the [frontend audit](../frontend/AUDIT.md), and [implementation plan](IMPLEMENTATION_PLAN.md) for remaining fulfillment work.
 
 Customers can pay merchant orders in US dollars or Khmer riel. Apply the additive `PaymentCurrency` migration (`dotnet ef database update --project backend`): it adds `Currency` (existing orders become `USD`) and `ExchangeRate` (4100 ៛ per $1) to `MerchantOrders`. Prices stay in USD; responses add `currency`, `exchangeRate` and `totalKhr`.
 
-Apply the additive `ParcelDeliveries` migration before using `POST /api/deliveries` on another database: `dotnet ef database update --project backend`. It creates parcel and ordered-stop tables without moving or deleting older Express demo snapshots. Quotes and bookings compute USD demo fares on the server; courier claims and status/GPS updates require a GrabExpress merchant account. The customer pages have not yet switched to these endpoints.
+Apply the additive `ParcelDeliveries` migration before using `POST /api/deliveries` on another database: `dotnet ef database update --project backend`. It creates parcel and ordered-stop tables without moving or deleting older Express demo snapshots. Quotes and bookings compute USD demo fares on the server; courier claims and status/GPS updates require a GrabExpress merchant account. Customer parcel booking and tracking use these endpoints.
 
 Profile photos use the additive `UserProfilePhotos` migration (`dotnet ef database update --project backend`). Signed-in users upload or replace a JPG, PNG or WebP up to 512 KB through `POST /api/auth/me/avatar` with multipart field `file`, or remove it with `DELETE`. Photos persist in SQL Server and return as the owner's private `avatarUrl` data URL in login, profile reads and profile updates. There is no public photo endpoint. Administrator workspace photos retain their existing separate editor.
 
@@ -176,8 +178,8 @@ On 16 November 2026, the project connection was switched from the default local 
 
 Implemented: secure customer authentication, admin-only driver onboarding, scoped ride lists/details, acceptance/start/completion/cancellation, driver availability, ownership checks, database constraints/concurrency, migrations, OpenAPI, typed client and tests.
 
-Mocked deliberately: configurable flat USD development fare (default $5); no real route distance, geocoding, ETA, or transport pricing. Payments immediately create SimulatedSucceeded records; no money moves and no card details are collected.
+The server prices new rides by vehicle and straight-line distance. Ride payments remain simulated. Merchant ride feedback and driver reviews use separate endpoints.
 
-The sample catalogue, wallet, payment processing and development ride pricing remain simulations. Merchant product orders, inventory and parcel delivery use dedicated SQL tables. Cross-device access requires a reachable shared API host.
+The sample catalogue uses a separate demo wallet. Partner checkout uses a SQL ledger with separate development and live balances. Merchant product orders, inventory and parcel delivery use dedicated SQL tables. Cross-device access requires a reachable shared API host.
 
 Implementation references: [Microsoft JWT validation](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0), [EF concurrency](https://learn.microsoft.com/en-us/ef/core/saving/concurrency), [EF migrations](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying).

@@ -56,6 +56,11 @@ const SAMPLE_FOOD: Record<string, { en: string; title: string; description: stri
   },
 };
 
+export function translatedSearch(query: string): string[] {
+  return Object.entries(SAMPLE_FOOD).filter(([, item]) => item.title.includes(query))
+    .slice(0, 4).map(([title]) => title);
+}
+
 export function merchantProductText(title: string, description: string, service: MerchantServiceKind, lang: Lang) {
   const translation = service === "GrabFood" && lang === "km" ? SAMPLE_FOOD[title] : undefined;
   return translation && description === translation.en

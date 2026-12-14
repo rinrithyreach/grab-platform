@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { MerchantOrder, MerchantOrderStatus } from "@/lib/api";
 import { errorMessage, useAuth } from "@/lib/auth";
 import { money } from "@/lib/brand";
@@ -21,45 +21,14 @@ const STEPS: { status: MerchantOrderStatus; label: MessageKey }[] = [
 ];
 const ENDED: MerchantOrderStatus[] = ["Rejected", "Cancelled"];
 
-/** The signed-in customer's store orders, refreshed every 5 seconds while the page is visible. */
-export function usePartnerOrders() {
-  const { api, user } = useAuth();
-  const customer = user?.role === "Customer" ? user.id : null;
-  // Rows are tagged with their owner so another account never sees them, even for a moment.
-  const [state, setState] = useState<{ owner: string | null; orders: MerchantOrder[]; error: boolean }>({ owner: null, orders: [], error: false });
-  const mine = state.owner === customer && customer !== null;
-
-  useEffect(() => {
-    if (!customer) return;
-    const ctrl = new AbortController();
-    let busy = false;
-    const refresh = async () => {
-      if (busy) return;
-      busy = true;
-      try { const rows = await api.myOrders(1, ctrl.signal); if (!ctrl.signal.aborted) setState({ owner: customer, orders: rows, error: false }); }
-      // Keep the last list; the timer retries.
-      catch { if (!ctrl.signal.aborted) setState((s) => ({ owner: customer, orders: s.owner === customer ? s.orders : [], error: true })); }
-      finally { busy = false; }
-    };
-    void refresh();
-    const timer = setInterval(() => { if (document.visibilityState !== "hidden") void refresh(); }, 5000);
-    window.addEventListener("focus", refresh);
-    return () => { ctrl.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [api, customer]);
-
-  return {
-    orders: mine ? state.orders : [],
-    error: mine && state.error,
-    replace: (o: MerchantOrder) => setState((s) => ({ ...s, orders: s.orders.map((x) => (x.id === o.id ? o : x)) })),
-  };
-}
+import { CustomerOrderTools } from "./OrderTools";
 
 export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }: {
   orders: MerchantOrder[]; error: boolean; placed: string | null; onChanged: (order: MerchantOrder) => void;
   onCancel?: (id: string) => Promise<MerchantOrder>;
 }) {
   const { api } = useAuth();
-  const { t, lang, dateLocale } = useT();
+  const { t, lang, dateLocale, pick } = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const placedOrder = placed ? orders.find((o) => o.id === placed) : undefined;
@@ -75,7 +44,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
   async function orderAgain(order: MerchantOrder) {
     const ask = askReplaceCart(t);
     for (const [index, item] of order.items.entries()) {
-      const offer = { id: item.listingId, title: item.title, price: item.unitPrice, imageUrl: "", merchant: { id: order.merchantId, businessName: order.merchantName } };
+      const offer = { id: item.choiceId ? item.listingId+":"+item.choiceId : item.listingId, title: item.title, price: item.unitPrice, imageUrl: "", merchant: { id: order.merchantId, businessName: order.merchantName } };
       const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, item.quantity), ask);
       if (result === "declined" && index === 0) return;
       if (result === "limit") { toast(t("partner.limit"), "error"); break; }
@@ -103,6 +72,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <Link href={`/partners/${o.merchantId}`} className="font-semibold hover:text-brand">{o.merchantName}</Link>
+                  {o.scheduledFor && <p className="font-semibold text-brand">{pick("Scheduled","បានកំណត់ពេល")} · {new Date(o.scheduledFor).toLocaleString(dateLocale,{ timeZone:"Asia/Phnom_Penh" })}</p>}
                   <p className="text-sm text-muted">#{o.id.slice(0, 8).toUpperCase()} · {new Date(o.createdAt).toLocaleString(dateLocale)}</p>
                 </div>
                 <p className="text-right font-bold">{formatPaid(o.total, o.currency, o.exchangeRate)}{o.currency === "KHR" && <span className="block text-xs font-normal text-muted">{t("currency.approx", { amount: money(o.total) })}</span>}</p>
@@ -120,15 +90,17 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
               <p className={`mt-2 text-sm ${ended ? "font-medium text-red-600 dark:text-red-400" : ""}`} aria-live="polite">{t(`orders.status.${o.status}`)}</p>
               <dl className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
                 {o.items.map((i) => (
-                  <div key={i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title, lang, o.service)}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
+                  <div key={i.choiceId ?? i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title, lang, o.service)}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
                 ))}
                 {!!o.discount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: "" })}</dt><dd>−{money(o.discount)}</dd></div>}
                 {!!o.codeDiscount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: o.promoCode ?? "" })}</dt><dd>−{money(o.codeDiscount)}</dd></div>}
                 <div className="flex justify-between gap-4 text-muted"><dt>{t("cart.deliveryFee")}</dt><dd>{money(o.deliveryFee)}</dd></div>
               </dl>
+              <CustomerOrderTools order={o} guest={!!onCancel} />
               {o.note && <p className="mt-2 text-sm text-muted">📝 {o.note}</p>}
-              <p className="mt-2 text-sm text-muted">📍 {o.deliveryAddress} · {t(o.paymentMethod === "Card" ? "cart.card" : "cart.cash")} · {o.currency ?? "USD"}</p>
+              <p className="mt-2 text-sm text-muted">📍 {o.deliveryAddress} · {t(o.paymentMethod === "Wallet" ? "wallet.name" : o.paymentMethod === "Card" ? "cart.card" : "cart.cash")} · {o.currency ?? "USD"}</p>
               <div className="mt-4 flex flex-wrap gap-2">
+                {!onCancel && !ended && o.status !== "Delivered" && <Link className="btn-outline h-9 text-sm" href={"/messages#"+o.id}>{pick("Order chat","សារបញ្ជាទិញ")}</Link>}
                 {o.status === "Pending" && (
                   <button type="button" onClick={() => void cancel(o)} disabled={busy === o.id} className="btn-outline h-9 text-sm hover:text-red-600">{t("orders.cancel")}</button>
                 )}

@@ -12,7 +12,7 @@ namespace Grab.Api.Services;
 /// Customer orders for merchant listings. Prices always come from the database at
 /// checkout, never from the browser, and are copied onto the order lines.
 /// </summary>
-public class OrderService(GrabDbContext db, PlatformSettingsService platform, PromotionService promotions)
+public class OrderService(GrabDbContext db, PlatformSettingsService platform, PromotionService promotions, WalletService wallet)
 {
     private const int PageSize = 20;
 
@@ -44,11 +44,14 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     private static MerchantOrderDto Dto(MerchantOrder o, User? customer = null) => new(
         o.Id, o.MerchantId, o.Merchant.BusinessName, o.Merchant.Service, o.Status, o.PaymentMethod,
-        o.Items.Select(i => new MerchantOrderItemDto(i.ListingId, i.Title, i.UnitPrice, i.Quantity, i.UnitPrice * i.Quantity)).ToList(),
+        o.Items.Select(i => new MerchantOrderItemDto(i.ListingId, i.Title, i.UnitPrice, i.Quantity, i.UnitPrice * i.Quantity, i.ChoiceId)).ToList(),
         o.Subtotal, o.DeliveryFee, o.Total, o.DeliveryAddress, o.Note, o.CreatedAt, o.UpdatedAt,
         customer is null ? o.GuestName : string.IsNullOrWhiteSpace(customer.FullName) ? "Customer" : customer.FullName,
         customer?.PhoneNumber ?? o.GuestPhone, o.Discount, o.CodeDiscount, o.PromoCode,
-        o.Currency, o.ExchangeRate, Currencies.ToKhr(o.Total, o.ExchangeRate));
+        o.Currency, o.ExchangeRate, Currencies.ToKhr(o.Total, o.ExchangeRate), o.DriverRequested, o.DriverId,
+        o.Status == MerchantOrderStatus.OnTheWay && o.DriverUpdatedAt is DateTimeOffset at
+            && o.DriverLatitude is double lat && o.DriverLongitude is double lng ? new(lat, lng, null, at) : null,
+        o.Refund?.Status, o.Refund?.Response, o.ScheduledFor, customer != null || o.CustomerId == null ? o.DeliveryIssue : null, o.PointsSpent);
 
     private static void CheckPage(int page)
     {
@@ -58,6 +61,8 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     public async Task<MerchantOrderDto> Place(Guid customerId, PlaceOrderRequest r, CancellationToken ct)
     {
         var order = await Prepare(customerId, r, ct);
+        if (order.PaymentMethod == OrderPaymentMethod.Wallet) await wallet.Debit(order, ct);
+        db.PushNotices.Add(new PushNotice {UserId=order.Merchant.UserId,Title="New order",Path="/merchant"});
         db.MerchantOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return Dto(order);
@@ -65,6 +70,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     public async Task<GuestOrderResponse> PlaceGuest(GuestOrderRequest r, CancellationToken ct)
     {
+        if (r.Order.PaymentMethod == OrderPaymentMethod.Wallet) throw new ApiException(400, "Sign in to pay from a wallet.");
         var name = r.ContactName?.Trim() ?? "";
         if (name.Length is < 2 or > 120 || !name.Any(char.IsLetter) || name.Any(char.IsControl))
             throw new ApiException(400, "Enter the recipient's full name (2 to 120 characters).");
@@ -73,6 +79,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         var order = await Prepare(null, r.Order, ct);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         order.GuestName = name; order.GuestPhone = phone; order.GuestTokenHash = TokenHash(token);
+        db.PushNotices.Add(new PushNotice {UserId=order.Merchant.UserId,Title="New order",Path="/merchant"});
         db.MerchantOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return new(Dto(order), token);
@@ -102,13 +109,13 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     private async Task<MerchantOrder> Prepare(Guid? customerId, PlaceOrderRequest r, CancellationToken ct)
     {
-        if (!Enum.IsDefined(r.PaymentMethod)) throw new ApiException(400, "Choose Cash or Card.");
+        if (!Enum.IsDefined(r.PaymentMethod)) throw new ApiException(400, "Choose Cash, Card or Wallet.");
         if (r.Currency is { } currency && !Enum.IsDefined(currency)) throw new ApiException(400, "Choose USD or KHR.");
         var address = Address(r.DeliveryAddress); var note = Note(r.Note);
-        var order = await Build(customerId, r.MerchantId, r.Items, ct, reserve: true);
+        var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor, reserve: true);
         order.PaymentMethod = r.PaymentMethod; order.DeliveryAddress = address; order.Note = note;
         order.Currency = r.Currency ?? PaymentCurrency.USD; order.ExchangeRate = Currencies.KhrPerUsd;
-        var quote = await Price(customerId, order, r.PromoCode, ct);
+        var quote = await Price(customerId, order, r.PromoCode, r.UsePoints, true, ct);
         if (r.ExpectedTotal.HasValue && r.ExpectedTotal.Value != quote.Total)
             throw new ApiException(409, "Prices or promotions changed. Review the updated total and place the order again.");
         order.Discount = quote.Discount; order.CodeDiscount = quote.CodeDiscount; order.PromoCode = quote.PromoCode;
@@ -118,64 +125,80 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     public async Task<OrderQuoteDto> Quote(Guid? customerId, OrderQuoteRequest r, CancellationToken ct)
     {
-        var order = await Build(customerId, r.MerchantId, r.Items, ct);
-        return await Price(customerId, order, r.PromoCode, ct);
+        var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor);
+        return await Price(customerId, order, r.PromoCode, r.UsePoints, false, ct);
     }
 
-    private Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, CancellationToken ct) =>
-        promotions.Calculate(customerId, order.MerchantId.ToString(), order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct);
+    private async Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, bool usePoints, bool reserve, CancellationToken ct)
+    {
+        var quote = await promotions.Calculate(customerId, order.MerchantId.ToString(),
+            order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct);
+        if (!usePoints) return quote;
+        var member = await db.Members.SingleOrDefaultAsync(x => x.UserId == customerId, ct);
+        if (member == null || member.Points < 100 || quote.Total - quote.DeliveryFee < 1)
+            throw new ApiException(409,"Redeem 100 points with at least $1 of products after promotions.");
+        if (reserve) { member.Points -= 100; order.PointsSpent = 100; }
+        return quote with { Discount = quote.Discount + 1, Total = quote.Total - 1, PromotionNames = [..quote.PromotionNames,"100 points"] };
+    }
 
-    private async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct, bool reserve = false)
+    private async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct, DateTimeOffset? scheduledFor, bool reserve = false)
     {
         if (items is null || items.Count is < 1 or > OrderLimits.MaxLines)
             throw new ApiException(400, $"An order must contain 1–{OrderLimits.MaxLines} products.");
         // The same product sent twice becomes one line with the combined quantity.
-        var quantities = new Dictionary<Guid, int>();
+        var quantities = new Dictionary<(Guid Listing, Guid? Choice), int>();
         foreach (var item in items)
         {
             if (item is null || item.ListingId == Guid.Empty)
                 throw new ApiException(400, "Each order item must identify a product.");
             if (item.Quantity is < 1 or > OrderLimits.MaxQuantity)
                 throw new ApiException(400, $"Each quantity must be between 1 and {OrderLimits.MaxQuantity}.");
-            quantities[item.ListingId] = quantities.GetValueOrDefault(item.ListingId) + item.Quantity;
-            if (quantities[item.ListingId] > OrderLimits.MaxQuantity)
+            var key = (item.ListingId, item.ChoiceId);
+            quantities[key] = quantities.GetValueOrDefault(key) + item.Quantity;
+            if (quantities[key] > OrderLimits.MaxQuantity)
                 throw new ApiException(400, $"Each quantity must be between 1 and {OrderLimits.MaxQuantity}.");
         }
-        var merchant = await db.Merchants.SingleOrDefaultAsync(x => x.Id == merchantId && db.Users.Any(u => u.Id == x.UserId && u.IsActive), ct)
+        var merchant = await db.Merchants.SingleOrDefaultAsync(x => x.Id == merchantId && x.Approval == "Approved" && db.Users.Any(u => u.Id == x.UserId && u.IsActive), ct)
             ?? throw new ApiException(404, "This store is not available.");
         if (merchant.Service == MerchantServiceKind.GrabRide) throw new ApiException(400, "GrabRide partners do not sell products.");
         if (!customerId.HasValue && merchant.Service != MerchantServiceKind.GrabExpress)
             throw new ApiException(403, "Guest checkout is available for GrabExpress only. Sign in to order GrabFood.");
         await platform.RequireService(merchant.Service, ct);
+        var now = DateTimeOffset.UtcNow;
+        if (scheduledFor.HasValue && (merchant.Service != MerchantServiceKind.GrabFood || scheduledFor < now.AddMinutes(15) || scheduledFor > now.AddDays(7)))
+            throw new ApiException(400,"Schedule GrabFood orders between 15 minutes and seven days ahead.");
+        var when = scheduledFor ?? now;
+        if (merchant.PausedUntil > when || !BusinessHours.Open(merchant.OpeningHours, when))
+            throw new ApiException(409, "This store is closed. Check the merchant’s Phnom Penh opening hours.");
         if (merchant.UserId == customerId) throw new ApiException(400, "You cannot order from your own store.");
 
-        var ids = quantities.Keys.ToList();
-        var listings = await db.MerchantListings
+        var ids = quantities.Keys.Select(k => k.Listing).Distinct().ToList();
+        var listings = await db.MerchantListings.Include(l => l.Choices)
             .Where(x => ids.Contains(x.Id) && x.MerchantId == merchant.Id && x.IsPublished).ToListAsync(ct);
         // 409 tells the browser to reload the storefront: a product was unpublished or removed.
         if (listings.Count != ids.Count)
             throw new ApiException(409, "Some products in your cart are no longer available. Your cart has been refreshed — please review it and try again.");
 
-        // SaveChanges writes reservations and the order atomically. A competing stock
-        // change fails the entire save with 409 through the listing concurrency token.
-        foreach (var listing in listings)
+        var order = new MerchantOrder { CustomerId = customerId, MerchantId = merchant.Id, Merchant = merchant, ScheduledFor = scheduledFor };
+        foreach (var line in quantities)
         {
-            if (listing.Stock is not int stock) continue;
-            var requested = quantities[listing.Id];
-            if (requested > stock)
+            var listing = listings.Single(l => l.Id == line.Key.Listing);
+            var option = listing.Choices.SingleOrDefault(v => v.Id == line.Key.Choice);
+            if (line.Key.Choice.HasValue && option == null) throw new ApiException(409,"One of the selected variants is unavailable.");
+            int? stock = option == null ? listing.Stock : option.Stock;
+            if (stock.HasValue && line.Value > stock)
                 throw new ApiException(409, $"{listing.Title} has only {stock} available. Please update your cart.");
-            if (reserve) listing.Stock = stock - requested;
-        }
-
-        var order = new MerchantOrder
-        {
-            CustomerId = customerId, MerchantId = merchant.Id, Merchant = merchant,
-            Items = listings.OrderBy(l => ids.IndexOf(l.Id)).Select(l => new MerchantOrderItem
+            if (reserve)
             {
-                ListingId = l.Id, Title = l.Title, UnitPrice = l.Price, Quantity = quantities[l.Id],
-                StockReserved = reserve && l.Stock.HasValue,
-            }).ToList(),
-        };
+                if (option != null) option.Stock -= line.Value;
+                else if (stock.HasValue) listing.Stock -= line.Value;
+            }
+            order.Items.Add(new MerchantOrderItem {
+                ListingId = listing.Id, ChoiceId = option?.Id,
+                Title = listing.Title + (option == null ? "" : " · " + option.Name),
+                UnitPrice = option?.Price ?? listing.Price, Quantity = line.Value, StockReserved = reserve && stock.HasValue
+            });
+        }
         order.Subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity);
         order.DeliveryFee = OrderLimits.DeliveryFee;
         order.Total = order.Subtotal + order.DeliveryFee;
@@ -184,17 +207,72 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     private async Task RestoreStock(MerchantOrder order, CancellationToken ct)
     {
-        var quantities = order.Items.Where(i => i.StockReserved).ToDictionary(i => i.ListingId, i => i.Quantity);
+        await wallet.Refund(order, ct);
+        await Accounting.Reverse(db, order, ct);
+        var variants = order.Items.Where(i => i.StockReserved && i.ChoiceId.HasValue).ToDictionary(i => i.ChoiceId!.Value,i => i.Quantity);
+        if (variants.Count > 0)
+        {
+            var choices = variants.Keys.ToList();
+            foreach (var item in await db.Choices.Where(v => choices.Contains(v.Id)).ToListAsync(ct))
+                item.Stock += variants[item.Id];
+        }
+        var quantities = order.Items.Where(i => i.StockReserved && !i.ChoiceId.HasValue).ToDictionary(i => i.ListingId, i => i.Quantity);
         if (quantities.Count == 0) return;
         var ids = quantities.Keys.ToList();
         var listings = await db.MerchantListings.Where(l => l.MerchantId == order.MerchantId && ids.Contains(l.Id)).ToListAsync(ct);
         foreach (var listing in listings) listing.Stock += quantities[listing.Id];
     }
 
+    public async Task<object> History(Guid userId, bool isMerchant, int page, string? search, MerchantOrderStatus? status,
+        DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        CheckPage(page);
+        var query = db.MerchantOrders.AsNoTracking();
+        if (isMerchant)
+        {
+            var merchant = await MyStore(userId, ct);
+            query = query.Where(x => x.MerchantId == merchant.Id);
+        }
+        else query = query.Where(x => x.CustomerId == userId);
+        var pending = await query.CountAsync(x => x.Status == MerchantOrderStatus.Pending, ct);
+        var term = search?.Trim() ?? "";
+        if (term.Length > 100 || from > to || from?.Year < 2 || to?.Year > 9998)
+            throw new ApiException(400, "Review the search text and date range.");
+        if (term.Length > 0)
+            query = query.Where(o => o.Id.ToString().Contains(term) || o.Merchant.BusinessName.Contains(term)
+                || o.Items.Any(item => item.Title.Contains(term)) || o.DeliveryAddress.Contains(term));
+        if (status.HasValue) query = query.Where(o => o.Status == status);
+        var offset = TimeSpan.FromHours(7);
+        if (from is DateOnly first)
+        {
+            var start = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), offset);
+            query = query.Where(o => o.CreatedAt >= start);
+        }
+        if (to is DateOnly last)
+        {
+            var end = new DateTimeOffset(last.AddDays(1).ToDateTime(TimeOnly.MinValue), offset);
+            query = query.Where(o => o.CreatedAt < end);
+        }
+        var total = await query.CountAsync(ct);
+        page = Math.Min(page, Math.Max(1, (total + PageSize - 1) / PageSize));
+        var rows = await query.Include(x => x.Items).Include(x => x.Merchant).Include(x => x.Refund)
+            .OrderBy(o => isMerchant && o.Status == MerchantOrderStatus.Pending ? 0 : isMerchant &&
+                (o.Status == MerchantOrderStatus.Accepted || o.Status == MerchantOrderStatus.OnTheWay) ? 1 : 2)
+            .ThenByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
+            .Skip((page - 1) * PageSize).Take(PageSize).AsSplitQuery().ToListAsync(ct);
+        var customers = new Dictionary<Guid, User>();
+        if (isMerchant)
+        {
+            var ids = rows.Select(o => o.CustomerId).OfType<Guid>().ToList();
+            customers = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        }
+        return new { page, pageSize = PageSize, total, pending, orders = rows.Select(o => Dto(o, customers.GetValueOrDefault(o.CustomerId ?? Guid.Empty))) };
+    }
+
     public async Task<List<MerchantOrderDto>> Mine(Guid customerId, int page, CancellationToken ct)
     {
         CheckPage(page);
-        var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items)
+        var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items).Include(x => x.Refund)
             .Where(x => x.CustomerId == customerId).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Skip((page - 1) * PageSize).Take(PageSize).AsSplitQuery().ToListAsync(ct);
         return rows.Select(o => Dto(o)).ToList();
@@ -222,7 +300,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     {
         CheckPage(page);
         var merchant = await MyStore(userId, ct);
-        var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items)
+        var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items).Include(x => x.Refund)
             .Where(x => x.MerchantId == merchant.Id)
             // Orders that still need action come first, then the newest.
             .OrderBy(x => x.Status == MerchantOrderStatus.Pending ? 0
@@ -240,11 +318,16 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         var order = await db.MerchantOrders.Include(x => x.Merchant).Include(x => x.Items)
             .SingleOrDefaultAsync(x => x.Id == id && x.MerchantId == merchant.Id, ct)
             ?? throw new ApiException(404, "Order not found.");
+        if (order.DriverId != null) throw new ApiException(409, "The assigned driver manages delivery for this order.");
         if (!MerchantMoves.TryGetValue(order.Status, out var allowed) || !allowed.Contains(status))
             throw new ApiException(409, order.Status == MerchantOrderStatus.Cancelled
                 ? "The customer cancelled this order."
                 : $"An order that is {order.Status} cannot be changed to {status}.");
+        if (status is MerchantOrderStatus.OnTheWay or MerchantOrderStatus.Delivered && order.ScheduledFor > DateTimeOffset.UtcNow.AddMinutes(30))
+            throw new ApiException(409,"Start delivery within 30 minutes of the scheduled time.");
+        order.DriverRequested = false;
         order.Status = status;
+        if (status == MerchantOrderStatus.Delivered) await Accounting.Complete(db, order, ct);
         if (status == MerchantOrderStatus.Rejected) await RestoreStock(order, ct);
         order.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);

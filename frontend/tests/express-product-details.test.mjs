@@ -95,6 +95,7 @@ test("product details show the published listing and reject a missing listing", 
     "./PartnerCartControls": controls,
   });
   const Details = (await import(await component("../components/MerchantProductDetails.tsx", {
+    "./OrderTools": "data:text/javascript,export%20const%20PublicFeedback%3D()%3D%3Enull",
     "./Skeleton": skeletonStub, "./ExpressProductDetails": express,
     "next/link": link, "@/lib/api": api, "@/lib/auth": api, "@/lib/visible-refresh": visibleRefresh,
     "@/lib/brand": data('export const money = value => `$${value}`;'), "@/lib/i18n": i18n,

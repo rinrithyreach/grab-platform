@@ -18,7 +18,7 @@ export const MAX_PARTNER_LINES = 30;
 export interface PartnerLine { listingId: string; title: string; price: number; imageUrl: string; qty: number; stock?: number | null }
 export interface PartnerCart { merchantId: string | null; merchantName: string; lines: PartnerLine[] }
 /** The fields of a storefront listing the cart needs. */
-export interface PartnerOffer { id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
+export interface PartnerOffer { choices?: { id:string; name:string; price:number; stock:number }[]; id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
 
 const EMPTY: PartnerCart = { merchantId: null, merchantName: "", lines: [] };
 const validLine = (l: PartnerLine) => !!l && typeof l.listingId === "string" && typeof l.title === "string"
@@ -85,6 +85,10 @@ export function refreshPartnerCart(merchantId: string, merchantName: string, lis
   const cart = store.get();
   if (cart.merchantId !== merchantId || !cart.lines.length) return 0;
   const byId = new Map(listings.map((l) => [l.id, l]));
+  for (const item of listings) for (const option of item.choices ?? []) {
+    const id = item.id + ":" + option.id;
+    byId.set(id,{...item, id, title:item.title+" · "+option.name, price:option.price, stock:option.stock});
+  }
   const lines = cart.lines.flatMap((l) => {
     const live = byId.get(l.listingId);
     return live && live.stock !== 0 ? [{ ...l, title: live.title, price: live.price, imageUrl: live.imageUrl, stock: live.stock }] : [];

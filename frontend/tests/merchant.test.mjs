@@ -147,6 +147,7 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     "@/lib/brand": dataModule('export const money = value => String(value);'),
     "@/lib/toast": dataModule('export const toast = () => {};'),
     "@/lib/ride-work-schedule": await component("../lib/ride-work-schedule.ts", {}),
+    "@/lib/clock": dataModule('export const useNow = () => 0;'),
     "./MerchantProfileFields": fields, "./RideWorkSchedule": await scheduleComponent(),
     "./MerchantRideRequests": dataModule('export default () => null;'),
     "./MerchantOrders": dataModule('export default () => null;'),
@@ -166,7 +167,7 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     });
   }
   async function submit(index) {
-    await act(async () => container.querySelectorAll("form")[index].dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
+    await act(async () => container.querySelectorAll("form:not([data-availability])")[index].dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
   }
   await mount();
   assert.ok(container.textContent.includes("merchant.workSchedule"));

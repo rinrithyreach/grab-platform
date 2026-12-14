@@ -2,6 +2,7 @@
 
 import { money } from "@/lib/brand";
 import { useT } from "@/lib/i18n";
+import MerchantWallet from "@/components/MerchantWallet";
 import { useState } from "react";
 import { useWallet, type WalletTxn } from "@/lib/wallet";
 import { useAuth } from "@/lib/auth";
@@ -12,7 +13,7 @@ import TopUpDialog from "@/components/TopUpDialog";
 const AMOUNTS = [1, 5, 10, 20, 50];
 
 export default function WalletPage() {
-  const { t, dateLocale } = useT();
+  const { t, pick, dateLocale } = useT();
   const { user, ready } = useAuth();
   const userId = user?.id ?? null;
   const { balance, txns, hasWallet } = useWallet(userId);
@@ -26,6 +27,8 @@ export default function WalletPage() {
     <div className="mx-auto max-w-3xl px-4 py-8">
       <BackButton href="/profile" />
       <h1 className="text-3xl font-bold">{t("wallet.name")}</h1>
+      {ready && user?.role === "Customer" && <MerchantWallet key={user.id} />}
+      {ready && user && <h2 className="mt-8 text-xl font-bold">{pick("Sample restaurant wallet · Demo","កាបូបភោជនីយដ្ឋានគំរូ · សាកល្បង")}</h2>}
       <p className="mt-1 text-muted">{t("wallet.subtitle")}</p>
 
       {/* Only logged-in users have a wallet. Wait for a saved login to be restored before deciding. */}

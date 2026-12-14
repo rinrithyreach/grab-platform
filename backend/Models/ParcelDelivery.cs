@@ -66,6 +66,7 @@ public class DeliveryStop
     public DeliveryParcelSize ParcelSize { get; set; } = DeliveryParcelSize.Small;
     public decimal WeightKg { get; set; }
     public decimal CodAmount { get; set; }
+    public bool CodReturned { get; set; }
     public bool CodCollected { get; set; }
     public bool CodPaidOut { get; set; }
     public DeliveryStopStatus Status { get; set; } = DeliveryStopStatus.Pending;

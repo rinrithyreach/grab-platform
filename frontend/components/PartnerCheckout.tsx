@@ -27,6 +27,7 @@ import { Bone, SkeletonGroup } from "./Skeleton";
 const PAYMENTS: { value: OrderPaymentMethod; icon: string; label: MessageKey }[] = [
   { value: "Cash", icon: "💵", label: "cart.cash" },
   { value: "Card", icon: "💳", label: "cart.card" },
+  { value: "Wallet", icon: "👛", label: "wallet.name" },
 ];
 const qtyBtn = "grid h-8 w-8 place-items-center rounded-full border border-border font-bold hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -55,7 +56,11 @@ export default function PartnerCheckout() {
   const [contactChecked, setContactChecked] = useState(false);
   const nameInvalid = contactName.trim().length < 2 || contactName.trim().length > 120 || !/\p{L}/u.test(contactName) || /\p{Cc}/u.test(contactName);
   const phoneInvalid = !normalizePhoneNumber(contactPhone);
-  const quoteKey = JSON.stringify([user?.id, guest, cart.merchantId, cart.lines, promoCode, rules, quoteRevision]);
+  const [scheduled,setScheduled] = useState("");
+  const [redeem,setRedeem] = useState(false);
+  const scheduledFor = scheduled && storeState?.service === "GrabFood" ? scheduled+":00+07:00" : undefined;
+  const usePoints = signedInCustomer && redeem;
+  const quoteKey = JSON.stringify([scheduledFor, usePoints, user?.id, guest, cart.merchantId, cart.lines, promoCode, rules, quoteRevision]);
   const quote = quoteState.key === quoteKey ? quoteState.quote : null;
   const subtotal = quote?.subtotal ?? displayed.subtotal;
   const deliveryFee = quote?.deliveryFee ?? displayed.deliveryFee;
@@ -63,8 +68,10 @@ export default function PartnerCheckout() {
   const [address, setAddress] = useState("");
   const [addressError, setAddressError] = useState(false);
   const [detectingAddress, setDetectingAddress] = useState(false);
-  const [payment, setPayment] = useState<OrderPaymentMethod>("Cash");
-  const [currency, setCurrency] = useState<Currency>("USD");
+  const [selectedPayment, setPayment] = useState<OrderPaymentMethod>("Cash");
+  const payment = selectedPayment === "Wallet" && !signedInCustomer ? "Cash" : selectedPayment;
+  const [preferredCurrency, setCurrency] = useState<Currency>("USD");
+  const currency = payment === "Wallet" ? "USD" : preferredCurrency;
   const [note, setNote] = useState("");
   // Card details stay in memory only; the API receives just the payment method.
   const [card, setCard] = useState(EMPTY_CARD);
@@ -78,12 +85,12 @@ export default function PartnerCheckout() {
     if (!merchantId || !cart.lines.length || !canCheckout) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, items: cart.lines.map(l => ({ listingId: l.listingId, quantity: l.qty })), promoCode: promoCode || undefined }, ctrl.signal)
+      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, scheduledFor, usePoints, items: cart.lines.map(l => ({ listingId: l.listingId.split(":")[0], ...(l.listingId.includes(":") && {choiceId:l.listingId.split(":")[1]}), quantity: l.qty })), promoCode: promoCode || undefined }, ctrl.signal)
         .then(quote => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote, error: "" }); })
         .catch(err => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote: null, error: errorMessage(err, t) }); });
     }, 150);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [api, merchantId, cart.lines, canCheckout, guest, quoteKey, promoCode, rules, t]);
+  }, [api, merchantId, cart.lines, canCheckout, guest, quoteKey, promoCode, rules, t, scheduledFor, usePoints]);
 
   /** Reloads the store's live prices; products it no longer sells are removed. */
   async function syncWithStore(id: string, signal?: AbortSignal) {
@@ -133,9 +140,9 @@ export default function PartnerCheckout() {
       const request = {
         merchantId, paymentMethod: payment, deliveryAddress: address.trim(), note: note.trim(),
         promoCode: promoCode || undefined,
-        expectedTotal: quote.total,
+        expectedTotal: quote.total, ...(scheduledFor && {scheduledFor}), ...(usePoints && {usePoints}),
         currency,
-        items: cart.lines.map((l) => ({ listingId: l.listingId, quantity: l.qty })),
+        items: cart.lines.map((l) => ({ listingId: l.listingId.split(":")[0], ...(l.listingId.includes(":") && {choiceId:l.listingId.split(":")[1]}), quantity: l.qty })),
       };
       let order: MerchantOrder;
       if (guest) {
@@ -219,16 +226,23 @@ export default function PartnerCheckout() {
             </div>
             <DeliveryAddressField key={`${user?.id ?? "guest"}:${merchantId}`} id="partner-address" value={address} onChange={setAddress} invalid={addressError} onInvalidChange={setAddressError} onDetectingChange={setDetectingAddress} disabled={busy} />
             <div>
+              {signedInCustomer && <div className="mb-4 space-y-3">
+                {storeState?.service === "GrabFood" && <label className="label">{pick("Schedule food delivery · Phnom Penh time (optional)", "ពេលដឹកអាហារ · ម៉ោងភ្នំពេញ")}
+                  <input type="datetime-local" className="input mt-1" value={scheduled} onChange={e=>setScheduled(e.target.value)}/>
+                  <span className="text-xs font-normal text-muted">{pick("15 minutes to 7 days ahead. Clear for immediate delivery.","១៥ នាទី ដល់ ៧ ថ្ងៃ។ លុបដើម្បីដឹកឥឡូវ។")}</span>
+                </label>}
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={redeem} onChange={e=>setRedeem(e.target.checked)}/>{pick("Use 100 points for $1 off","ប្រើ ១០០ ពិន្ទុ បញ្ចុះ ១ ដុល្លារ")}</label>
+              </div>}
               <span className="label">{t("cart.payment")}</span>
-              <div className="grid grid-cols-2 gap-2">
-                {PAYMENTS.map((p) => (
+              <div className={signedInCustomer ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"}>
+                {PAYMENTS.filter(p => p.value !== "Wallet" || signedInCustomer).map((p) => (
                   <button type="button" key={p.value} onClick={() => setPayment(p.value)} aria-pressed={payment === p.value}
                     className={`rounded-xl border px-2 py-2.5 text-sm font-medium ${payment === p.value ? "border-brand bg-brand-soft text-brand" : "border-border"}`}>
                     <span aria-hidden>{p.icon}</span> {t(p.label)}
                   </button>
                 ))}
               </div>
-              <div className="mt-3"><CurrencyPicker value={currency} onChange={setCurrency} usd={total} name="partner-currency" /></div>
+              <div className="mt-3">{payment === "Wallet" && <Link className="mb-2 block text-sm text-brand underline" href="/wallet">{pick("Merchant wallet balance and top-ups", "សមតុល្យ និងបញ្ចូលប្រាក់")}</Link>}<CurrencyPicker disabled={payment === "Wallet"} value={currency} onChange={setCurrency} usd={total} name="partner-currency" /></div>
               {payment === "Card" && <div className="mt-3"><CardPaymentFields value={card} onChange={setCard} showAllErrors={cardChecked} idPrefix="partner-card" /></div>}
             </div>
             <div>

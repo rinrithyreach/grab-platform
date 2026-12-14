@@ -1025,3 +1025,10 @@ body:has(.confirm-dialog[open]) { overflow: hidden; }
   .storefront-product, .storefront-product-media img, .storefront-product-emoji, .storefront-quick-view { transition:none; }
   .storefront-product:hover { transform:none; }
 }
+
+@media print {
+  body:has(.order-invoice[open]) > :not(.order-invoice) { display: none !important; }
+  .order-invoice[open] { position: static; max-height: none; overflow: visible; color: black; background: white; border: none; }
+  .order-invoice::backdrop { background: white; }
+  .order-invoice button { display: none; }
+}

@@ -26,7 +26,20 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var auth = await Read<AuthResponse>(response);
         SignIn(client, auth);
+        await ApproveMerchant(client, password);
         return auth;
+    }
+
+    private static async Task ApproveMerchant(HttpClient client, string password)
+    {
+        var dashboard = await Read<MerchantDashboardDto>(await client.GetAsync("/api/merchants/me"));
+        Assert.Equal("Pending", dashboard.Profile.Approval);
+        var merchantSession = client.DefaultRequestHeaders.Authorization;
+        var admin = await Read<AuthResponse>(await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("+85510000001", password)));
+        SignIn(client, admin);
+        var decision = await client.PostAsJsonAsync($"/api/admin/operations/merchants/{dashboard.Profile.Id}", new { action = "Approved", reason = "Fixture verified" });
+        Assert.Equal(HttpStatusCode.OK, decision.StatusCode);
+        client.DefaultRequestHeaders.Authorization = merchantSession;
     }
 
     private static MultipartFormDataContent Photo(byte[]? data = null, string filename = "photo.png")

@@ -5,6 +5,8 @@ export default function AdminIcon({ name, size = 20 }: { name: string; size?: nu
     camera: <><path d="M3 7h4l2-3h6l2 3h4v14H3V7Z" /><circle cx="12" cy="13" r="4" /></>,
     support: <><path d="M4 14V10a8 8 0 0 1 16 0v4M4 12H2v7h4v-7H4Zm16 0h2v7h-4v-7h2ZM18 19c0 3-4 3-6 3" /></>,
     announcement: <><path d="M3 10v6h5l11 5V5L8 10H3Zm5 6 2 6H6l-2-6M22 10v6" /></>,
+    analytics: <path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9" />,
+    refunds: <path d="M8 3 3 8l5 5M3 8h12a6 6 0 0 1 0 12H9" />,
     overview: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     users: <><circle cx="9" cy="8" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5" /></>,
     merchants: <><path d="m3 9 2-6h14l2 6M4 10v11h16V10M9 21v-7h6v7" /><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" /></>,

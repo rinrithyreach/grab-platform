@@ -8,7 +8,7 @@ namespace Grab.Api.Models;
 public enum MerchantOrderStatus { Pending, Accepted, OnTheWay, Delivered, Rejected, Cancelled }
 
 /// <summary>Payments are simulated; no money is taken.</summary>
-public enum OrderPaymentMethod { Cash, Card }
+public enum OrderPaymentMethod { Cash, Card, Wallet }
 
 /// <summary>The currency the customer pays in. Prices are always stored in USD.</summary>
 public enum PaymentCurrency { USD, KHR }
@@ -37,6 +37,17 @@ public class MerchantOrder
     public PaymentCurrency Currency { get; set; } = PaymentCurrency.USD;
     /// <summary>Riel per US dollar when the order was placed, so later rate changes never alter a receipt.</summary>
     public decimal ExchangeRate { get; set; } = Currencies.KhrPerUsd;
+    public Guid? WalletId { get; set; }
+    public RefundRequest? Refund { get; set; }
+    public DateTimeOffset? ScheduledFor { get; set; }
+    public string? DeliveryIssue { get; set; }
+    public int PointsSpent { get; set; }
+    public int PointsEarned { get; set; }
+    public bool DriverRequested { get; set; }
+    public Guid? DriverId { get; set; }
+    public double? DriverLatitude { get; set; }
+    public double? DriverLongitude { get; set; }
+    public DateTimeOffset? DriverUpdatedAt { get; set; }
     public string DeliveryAddress { get; set; } = "";
     public string Note { get; set; } = "";
     public decimal Subtotal { get; set; }
@@ -56,6 +67,7 @@ public class MerchantOrderItem
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid OrderId { get; set; }
+    public Guid? ChoiceId { get; set; }
     public Guid ListingId { get; set; }
     public string Title { get; set; } = "";
     public decimal UnitPrice { get; set; }

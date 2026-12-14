@@ -70,8 +70,8 @@ export default function RidePage() {
   const destinationOptions = mappedDestination ? [...placeOptions, { value: MAP_LOCATION, label: toLabel }] : placeOptions;
   const demo = rides?.mode === "demo";
   const selectedVehicleAvailable = demo || (merchantAvailability.phase === "ready" && vehicle !== null && merchantAvailability.types.includes(rideVehicleType[vehicle]));
-  const updateMerchantAvailability = useCallback((areas: RideMerchantArea[] | null) => {
-    const types = areas ? [...new Set(areas.map((area) => area.vehicleType))] : [];
+  const updateMerchantAvailability = useCallback((areas: RideMerchantArea[] | null, driverTypes: RideVehicleType[] = []) => {
+    const types = areas ? [...new Set([...areas.map((area) => area.vehicleType), ...driverTypes])] : [];
     setMerchantAvailability((previous) => {
       const phase = areas ? "ready" : "error";
       return previous.phase === phase && previous.types.length === types.length && previous.types.every((type) => types.includes(type))
@@ -243,8 +243,8 @@ export default function RidePage() {
                         </span>
                         {!available && merchantAvailability.phase === "ready" && <span className="mt-1 block text-sm text-muted"><span aria-hidden>{pick("Unavailable", "មិនទំនេរ")}</span><span className="sr-only">{t("ride.vehicleUnregistered")}</span></span>}
                       </span>
-                      {/* Demo mode prices by vehicle and distance; the real backend sets its own fare. */}
-                      {demo && !sameLocation && <span className="mt-2 text-sm font-bold">{money(demoFare(v.id, km))}</span>}
+                      {/* The server recalculates this straight-line estimate at booking. */}
+                      {!sameLocation && <span className="mt-2 text-sm font-bold">{money(demoFare(v.id, km))}</span>}
                       <span aria-hidden className={`absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full border-2 ${selected ? "border-brand bg-brand text-white dark:text-background" : "border-border bg-surface"}`}>
                         {selected && <Icon name="check" className="h-3.5 w-3.5" />}
                       </span>
@@ -252,6 +252,7 @@ export default function RidePage() {
                   );
                 })}
               </div>
+              {!sameLocation && <p className="mt-2 text-xs text-muted">{pick("Fares use the vehicle type and straight-line distance.", "តម្លៃគិតតាមយានយន្ត និងចម្ងាយត្រង់។")}</p>}
               {!demo && merchantAvailability.phase === "loading" && <p role="status" className="mt-2 text-sm text-muted">{t("ride.vehicleAvailabilityLoading")}</p>}
               {!demo && merchantAvailability.phase === "error" && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.vehicleAvailabilityError")}</p>}
               {!demo && merchantAvailability.phase === "ready" && merchantAvailability.types.length === 0 && <p role="status" className="mt-2 text-sm text-muted">{t("ride.noMerchantAreas")}</p>}
@@ -292,7 +293,7 @@ export default function RidePage() {
                 <span className="flex items-center gap-1.5 text-muted"><Icon name="clock" className="h-4 w-4" />{pick("Approx.", "ប្រហែល")} {t("store.min", { n: etaMin })} · {t("ride.km", { n: km.toFixed(1) })}</span>
               </div>}
               <button type="submit" className="btn-primary min-h-13 w-full text-base" aria-busy={busy} disabled={busy || detecting || sameLocation || !selectedVehicleAvailable || customerBlocked}>
-                {busy ? t("ride.busy") : demo ? `${t("ride.submit")} · ${money(demoFare(vehicle ?? "car", km))}` : t("ride.submit")}
+                {busy ? t("ride.busy") : vehicle && !sameLocation ? `${t("ride.submit")} · ${money(demoFare(vehicle, km))}` : t("ride.submit")}
               </button>
               </div>
             </div>

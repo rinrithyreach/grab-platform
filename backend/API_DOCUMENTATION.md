@@ -2,6 +2,51 @@
 
 Base URL: `http://localhost:5000` on the API host; the frontend normally accesses it through `/backend`. Development Swagger UI: `/swagger`; OpenAPI JSON: `/swagger/v1/swagger.json`. All bodies/responses are JSON with camelCase properties and string enums. UUID identifiers and UTC ISO 8601 timestamps are used. Protected endpoints require JWT Bearer. Registration/login, public merchant offers/storefronts/images, banners, public store reviews and sync status allow anonymous reads. In Swagger click **Authorize** and paste the access token without the `Bearer` prefix. Swagger's global security display also appears on anonymous routes.
 
+## Platform operations
+
+Apply migrations through `FulfillmentAndGrowth` before using these routes. See the [workflow guide](../OPERATIONS.md) for setup, permissions and payment modes. Swagger exposes the full request models.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/merchants/offers?search=rice` | Public search across published products, approved businesses and categories |
+| `GET /api/order-history?page=1&status=Delivered&from=2026-12-01&to=2026-12-14` | Customer or merchant history with optional `search` and inclusive Phnom Penh dates. Returns `orders`, `page`, `pageSize`, `total` and `pending` |
+| `POST /api/auth/password` and `POST /api/auth/recovery-code` | Provide the current password. Changing it also requires `newPassword` |
+| `POST /api/auth/reset-password` | Send `phoneNumber`, `code` and `newPassword`. Super administrators can issue temporary codes via `POST /api/auth/assisted-reset` with a verified phone number and reason |
+| `GET /api/feedback/{merchantId}` | Public rating summary and recent reviews. Optional `listingId` selects product reviews |
+| `POST /api/feedback` | Customer rating from 1 to 5 with optional comment. Include `rideId` or `orderId`. Product feedback also requires `listingId` |
+| `GET /api/driver-jobs` | Driver work, assigned contact details and gross totals. `GET /api/driver-jobs/vehicles` exposes available vehicle types publicly |
+| `POST /api/driver-jobs/{id}/request` | Food merchant requests a driver for an accepted order. Drivers post to `claim`, `pickup` and `deliver` in sequence |
+| `PATCH /api/driver-jobs/{id}/location` | Assigned driver shares a location during delivery. `DELETE` clears the point |
+| `GET /api/wallet` | Customer balance, most recent transactions and pending top-ups |
+| `POST /api/wallet/topups` | Create a QR using `amount` in USD and payment `currency` of USD or KHR. Poll `GET /api/wallet/topups/{id}` to verify payment. `POST /api/wallet/topups/{id}/simulate` is restricted to development demo mode |
+| `POST /api/orders/{id}/refund` | A customer requests a full refund with a `reason` for a delivered wallet order |
+| `GET /api/support` and `POST /api/support` | Read own tickets or submit `subject` and `message` |
+| `GET /api/admin/operations/{kind}?page=1` | Authorized `merchants`, `support` or `refunds` queue. Display 25 records and use a 26th entry to indicate a next page |
+| `POST /api/admin/operations/{kind}/{id}` | Submit an `action` and `reason`. Use `Resolved` for tickets, `Approved` or `Rejected` for applications and refunds |
+| `GET /api/admin/operations/analytics/daily?days=7` | Report for 7, 30 or 90 days |
+
+## Fulfillment, settlement and customer rewards
+
+The web client sends an `Idempotency-Key` UUID on POST requests to `/api/orders`, `/api/orders/guest`, `/api/rides`, `/api/rides/guest`, `/api/deliveries` and `/api/wallet/topups`. Reuse it for the same body on a retry. The API retains protected receipts for 24 hours. A mismatched body returns 409. Older clients that omit the header have no retry protection.
+
+Listing writes can include `gallery` with up to five extra image IDs and `choices` with up to twelve variants. Each choice has `name`, `price` and `stock`. Include `id` and `originalStock` when updating a saved choice. Order and quote requests use `items[].choiceId` with its parent `listingId`. Optional `scheduledFor` takes a timestamp with offset for GrabFood. Optional `usePoints` applies a 100-point redemption. A ride cancelled by the 15-minute expiry job has `expired` set to true.
+
+| Endpoint | Function |
+| --- | --- |
+| `POST /api/merchants/availability` | Set `pausedUntil` or clear with null. Express couriers can change `courierVehicle` |
+| `POST /api/driver-jobs/{id}/issue` | Specify `reason` for pre-pickup release or a failed delivery. Store or administrator can verify the return with `returned` set to true |
+| `GET /api/admin/dispatch` | Active assigned orders and delivery issues |
+| `GET /api/deliveries/courier/outstanding` | Assigned failed stops and outstanding COD payouts |
+| `POST /api/deliveries/{id}/stops/{stopId}/retry` or `return` | Retry with a new PIN or confirm return to sender |
+| `GET /api/admin/feedback?page=1` or `POST /api/admin/feedback/{id}` | List merchant feedback or submit `Hide` or `Restore` with a reason |
+| `GET /api/earnings` and `POST /api/earnings/request` | Own wallet allocations and full-balance payout request |
+| `GET /api/admin/finance?days=30` | Finance summary, requests and pending verification |
+| `POST /api/admin/finance/rate` and `POST /api/admin/finance/{id}` | Super administrator sets `rate` or records a payout decision with `paid` and `note` |
+| `GET /api/chat` | Active signed-in bookings for the current participant |
+| `GET /api/chat/{id}` and `POST /api/chat/{id}` | Latest 80 posts or send `text` up to 600 characters |
+| `GET /api/push/key` and `POST /api/push` | Retrieve the VAPID public key or register `endpoint`, `key` and `auth`. Submit the endpoint alone to remove the subscription |
+| `GET /api/rewards` and `POST /api/rewards/invite` | Own points and invitation code, or apply another customer's `code` before the first order |
+
 ## Administrator self-service profile
 
 `GET /api/admin/profile` and `PATCH /api/admin/profile` operate on the authenticated administrator's own account and require no section-management permission. Updates accept `fullName`, nullable `email`, optional `contactPhone`, `jobTitle`, `bio`, `refreshSeconds` (0, 15, 30 or 60), `compactTables`, `version` and optional `currentPassword`. Phone-only administrators may keep `email: null`; existing sign-in emails cannot be removed. Adding or changing an email requires the current password and rotates the session. The response contains `{ profile, session }` so the client can refresh the displayed name and saved login. Biography text allows line breaks, up to 500 characters. Stale versions return 409. Successful edits and their activity-log records are saved together.
@@ -46,7 +91,7 @@ Guest rides (migration `GuestRides`): `Ride.customerId` is `null`; the guest nam
 | GET | `/api/deliveries/mine?page=1` | Customer's own deliveries, 50/page | 200 ParcelDelivery[] |
 | GET | `/api/deliveries/{id}` | Customer owner, assigned GrabExpress courier, or Admin; otherwise 404 | 200 ParcelDelivery |
 | PATCH | `/api/deliveries/{id}/cancel` | Customer owner; before pickup only | 200 ParcelDelivery |
-| GET | `/api/deliveries/courier/inbox` | GrabExpress merchant; pending motorcycle offers omit contact details | 200 DeliveryCourierInbox |
+| GET | `/api/deliveries/courier/inbox` | GrabExpress merchant; matching vehicle offers omit contact details | 200 DeliveryCourierInbox |
 | POST | `/api/deliveries/{id}/accept` | GrabExpress merchant; one active job, rowversion-protected claim | 200 ParcelDelivery |
 | PATCH | `/api/deliveries/{id}/status` | Assigned courier; Accepted → PickedUp → InTransit | 200 ParcelDelivery |
 | PATCH | `/api/deliveries/{id}/stops/{stopId}/status` | Assigned courier; ordered Delivered/Failed stops; final stop completes delivery | 200 ParcelDelivery |
@@ -85,7 +130,7 @@ The current demo tariff uses straight-line distance, not a road quote: Instant $
 
 New bookings from the website set `requireDeliveryPin` to true. The API generates a separate six-digit PIN for each stop. Only the customer who created the booking receives the PIN in a stop’s `deliveryPin` field. The courier sees `requiresPin` and submits `{ "status": "Delivered", "deliveryPin": "123456" }` to the stop status endpoint at handoff. A wrong PIN returns 409. The endpoint allows eight updates per minute per stop. Completion, failure or cancellation clears the corresponding PIN. Older clients and existing deliveries without PINs remain supported.
 
-Only the owner, assigned courier, or Admin can read the full delivery. Pending courier offers exclude sender/recipient phones and parcel descriptions. Existing GrabExpress merchant profiles have no registered vehicle, so they can accept motorcycle deliveries only until courier registration is upgraded. Claims are protected by rowversion and a filtered unique active-courier index. Customer cancellation is free before pickup and releases the courier's slot. After pickup, the courier updates stops in order; COD collection must be confirmed before a COD stop can be delivered. Courier GPS is visible in authorized delivery details only while the job is active. Proof photos and recipient tracking links are reserved for later phases.
+Only the owner, assigned courier, or Admin can read the full delivery. Pending courier offers exclude sender/recipient phones and parcel descriptions. GrabExpress merchants can claim jobs matching the vehicle in their availability settings. The default is Motorcycle. Claims are protected by rowversion and a filtered unique active-courier index. Customer cancellation is free before pickup and releases the courier's slot. After pickup, the courier updates stops in order; COD collection must be confirmed before a COD stop can be delivered. Courier GPS is visible in authorized delivery details only while the job is active. Proof photos and recipient tracking links are reserved for later phases.
 
 ## Requests
 
@@ -145,7 +190,7 @@ AuthResponse:
 
 Ride:
 ```json
-{ "id": "<uuid>", "customerId": "<uuid>", "driverId": null, "pickupLocation": "University", "destination": "Central Market", "pickupLatitude": 11.56, "pickupLongitude": 104.92, "destinationLatitude": 11.57, "destinationLongitude": 104.93, "fare": 5.00, "pricingMode": "DevelopmentMockFlatFareUSD", "status": "Pending", "createdAt": "2026-11-13T03:00:00Z", "completedAt": null }
+{ "id": "<uuid>", "customerId": "<uuid>", "driverId": null, "pickupLocation": "University", "destination": "Central Market", "pickupLatitude": 11.56, "pickupLongitude": 104.92, "destinationLatitude": 11.57, "destinationLongitude": 104.93, "fare": 1.29, "pricingMode": "VehicleDistanceUSD", "vehicleType": "Motorcycle", "status": "Pending", "createdAt": "2026-11-13T03:00:00Z", "completedAt": null }
 ```
 Driver:
 ```json
@@ -204,7 +249,7 @@ GrabRide registration and profile PATCH also accept `openingHours` for the weekl
 
 | Method and route | Access | Result |
 |---|---|---|
-| `POST /api/merchants/register` | Public, auth rate limit | 201 AuthResponse, hashed password and SQL-backed profile |
+| `POST /api/merchants/register` | Public, auth rate limit | 201 AuthResponse, hashed password and a pending SQL-backed profile |
 | `POST /api/merchants/login` | Public, auth rate limit | AuthResponse; phone/password body; non-merchant account returns 403 |
 | `GET /api/merchants/sales?days=7` | GrabFood or GrabExpress merchant | Own delivered product sales for 1, 7 or 30 calendar days |
 | `GET /api/merchants/me` | Merchant | `{ profile, listings }`, including own drafts |
@@ -274,7 +319,7 @@ The sales endpoint returns `days` (date, orders, netSales), `products` (listingI
 
 ## Merchant product orders
 
-Customers order published GrabFood/GrabExpress listings from one merchant per order. The server re-reads every listing at checkout: the browser sends only listing IDs and quantities, never prices. Title and unit price are copied onto each order line, so later listing edits do not change past orders. Payment is simulated (`Cash` or `Card` on delivery); the flat delivery fee is $1.50, matching the frontend.
+Customers order published GrabFood/GrabExpress listings from one merchant per order. The server re-reads every listing at checkout: the browser sends only listing IDs and quantities, never prices. Title and unit price are copied onto each order line, so later listing edits do not change past orders. `Cash` and `Card` are simulated. Signed-in customers can also pay in USD with `Wallet`. The flat delivery fee is $1.50.
 
 | Method and route | Access | Result |
 |---|---|---|

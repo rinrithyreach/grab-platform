@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 import { ADMIN_CONFIG, ADMIN_SECTIONS, adminActions, adminCsv, adminPermissionSection, adminValue, type AdminOverview, type AdminPage, type AdminRecord, type AdminResource, type AdminSection } from "@/lib/admin";
 import { useAdminT, type AdminTranslate } from "@/lib/admin-i18n";
+import { DispatchPanel, FinancePanel, FeedbackPanel } from "./AdminFulfillment";
+import { OperationsQueue, AssistedReset, Analytics } from "./AdminOperations";
 import AdminIcon from "./AdminIcon";
 import AdminEntry from "./AdminEntry";
 import BrandMark from "../BrandMark";
@@ -25,16 +27,19 @@ import AdminCategoriesPanel from "./AdminCategoriesPanel";
 import CategoryPicker from "../CategoryPicker";
 import { adminCan, normalizeAdminProfile, type AdminProfile } from "@/lib/admin-settings";
 
-const labels: Record<AdminSection, string> = { overview: "Overview", users: "Users & access", merchants: "Merchants", listings: "Listings & banners", promotions: "Promotions & coupons", categories: "Categories & subcategories", rides: "Rides", orders: "Food orders", express: "Express", deliveries: "Deliveries", drivers: "Drivers", payments: "Payments", reviews: "Reviews", audit: "Activity log", settings: "Settings", team: "Administrators", roles: "Roles & permissions", profile: "My profile" };
+const labels: Record<AdminSection, string> = { analytics: "Analytics", support: "Support tickets", refunds: "Wallet refunds", overview: "Overview", users: "Users & access", merchants: "Merchants", listings: "Listings & banners", promotions: "Promotions & coupons", categories: "Categories & subcategories", rides: "Rides", orders: "Food orders", express: "Express", deliveries: "Deliveries", drivers: "Drivers", payments: "Payments", reviews: "Reviews", audit: "Activity log", settings: "Settings", team: "Administrators", roles: "Roles & permissions", profile: "My profile" };
 const navGroups: { label: string; items: AdminSection[] }[] = [
-  { label: "WORKSPACE", items: ["overview"] },
+  { label: "WORKSPACE", items: ["overview", "analytics"] },
   { label: "PLATFORM", items: ["users", "merchants", "listings", "categories", "promotions"] },
-  { label: "OPERATIONS", items: ["rides", "orders", "express", "deliveries", "drivers"] },
+  { label: "OPERATIONS", items: ["support", "refunds", "rides", "orders", "express", "deliveries", "drivers"] },
   { label: "GOVERNANCE", items: ["payments", "reviews", "audit"] },
   { label: "ADMINISTRATION", items: ["settings", "team", "roles", "profile"] },
 ];
 /** Heading copy for the sections that are not record tables. */
 const pageCopy: Partial<Record<AdminSection, { title: string; description: string }>> = {
+  analytics: { title: "Analytics", description: "Completed booking value and refunds by booking date in Phnom Penh." },
+  support: { title: "Support tickets", description: "Reply to account holders and resolve open cases." },
+  refunds: { title: "Wallet refunds", description: "Review requests for completed orders paid by wallet." },
   overview: { title: "Dashboard overview", description: "A clear view of your people, partners and daily operations." },
   settings: { title: "Platform settings", description: "Configure your services, customer communications and platform availability." },
   team: { title: "Administrators", description: "Every administrator profile, their role, recent activity and access controls." },
@@ -127,6 +132,8 @@ export default function AdminDashboard() {
   const heading = pageCopy[section] ?? ADMIN_CONFIG[section as AdminResource];
   const content = !currentProfile ? profileError ? <div className="admin-error" role="alert">{profileError}<button className="admin-button" onClick={() => setRevision(v => v + 1)}>{a("Retry")}</button></div> : <Loading />
     : !allowed(section) ? <div className="admin-panel admin-empty"><span className="admin-empty-icon"><AdminIcon name="shield" size={28} /></span><h3>{a("Your role doesn’t include this section")}</h3><p>{a("{role} cannot view {section}. Ask a super administrator if you need access.", { role: currentProfile.roleName, section: a(labels[section]) })}</p><Link className="admin-button" href={firstAllowed === "overview" ? "/admin" : `/admin?section=${firstAllowed}`}>{a("Go to {section}", { section: a(labels[firstAllowed]) })}</Link></div>
+    : section === "analytics" ? <Analytics key={user.id} revision={revision} />
+    : section === "support" || section === "refunds" ? <OperationsQueue key={`${section}:${user.id}`} kind={section} canManage={adminCan(currentProfile,section,"manage")} revision={revision} onSaved={onSaved} />
     : section === "overview" ? <Overview revision={revision} refreshSeconds={currentProfile.refreshSeconds} canViewAudit={adminCan(currentProfile, "audit")} />
     : section === "settings" ? <AdminSettingsPanel key={user.id} revision={revision} canManage={adminCan(currentProfile, "settings", "manage")} onSaved={setNotice} />
     : section === "team" ? <AdminTeamPanel key={user.id} me={currentProfile} revision={revision} onSaved={setNotice} />
@@ -135,6 +142,11 @@ export default function AdminDashboard() {
     : section === "categories" ? <AdminCategoriesPanel key={user.id} revision={revision} canManage={adminCan(currentProfile, "categories", "manage")} onSaved={setNotice} />
     : section === "profile" ? <AdminProfilePanel key={user.id} profile={currentProfile} onChanged={(data, savedMessage) => { setProfile(normalizeAdminProfile(data)); setNotice(savedMessage); }} />
     : <>
+      {section === "orders" && <DispatchPanel key={user.id} manage={adminCan(currentProfile,"orders","manage")} />}
+      {section === "reviews" && <FeedbackPanel key={user.id} manage={adminCan(currentProfile,"reviews","manage")} />}
+      {section === "payments" && <FinancePanel key={user.id} />}
+      {section === "merchants" && <OperationsQueue kind="merchants" canManage={adminCan(currentProfile,"merchants","manage")} revision={revision} onSaved={onSaved} />}
+      {section === "users" && currentProfile.isSuperAdmin && <AssistedReset key={user.id} />}
       {section === "listings" && <AdminBannersPanel key={user.id} canManage={adminCan(currentProfile, "listings", "manage")} revision={revision} onSaved={setNotice} />}
       <Resource key={`${section}:${user.id}`} section={section} me={currentProfile} revision={revision} onSaved={onSaved} onNotice={message => { setNotice(message); setRevision(v => v + 1); }} />
     </>;

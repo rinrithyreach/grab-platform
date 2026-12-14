@@ -18,16 +18,19 @@ Escalation is blocked: an administrator can only create or edit roles, assign ro
 | --- | --- |
 | Overview | Live account, merchant, listing and booking totals; seven-day activity; operation queues; simulated transaction totals; recent admin activity |
 | Users & access | Search accounts; **create users** (customer accounts with phone sign-in, or administrators with a role); edit names, suspend/reactivate, promote/demote Customer/Admin accounts (super administrators only); own-account and last-super-admin protections |
-| Merchants | Edit the existing service's business/partner profile, contact, address and opening/work schedule |
+| Merchants | Approve or reject new applications with a reason. Edit the existing service's business/partner profile, contact, address and opening/work schedule |
 | Listings & banners | Upload, edit, reorder, hide and delete homepage hero banners (shown before merchant-featured listings); edit listing content and price, publish/unpublish, choose homepage slideshow placement |
 | Promotions & coupons | Create, edit, enable/pause, schedule and delete automatic offers and coupon codes; target all stores, a store or one product; set minimum spend, discount caps and first-order eligibility |
 | Categories & subcategories | Create and edit separate GrabFood/GrabExpress category trees, add subcategories, set Khmer names and display order, delete empty categories |
 | Rides | Inspect all rides and cancel active rides, releasing assigned drivers/merchants |
 | Orders | Inspect order items and advance Pending → Accepted → OnTheWay → Delivered, or reject/cancel before delivery |
 | Deliveries | Inspect courier assignments and stops, cancel before pickup, mark in-transit exceptions failed without inventing delivery/COD collection |
-| Drivers | Onboard a dedicated customer account without booking history and set availability when it has no active ride |
-| Payments | Inspect simulated ride payment records; no real charges, refunds or transfers |
-| Reviews | Hide and restore public driver reviews |
+| Drivers | Onboard a dedicated customer account without booking history, wallet balance or pending top-ups. Availability changes require no active ride or food delivery |
+| Support | Reply to open tickets and resolve them |
+| Refunds | Approve or reject full refunds on delivered wallet orders |
+| Analytics | Inspect daily booking trends, completed value and refunds over 7, 30 or 90 days and export CSV |
+| Payments | Inspect simulated ride payments and export net wallet reports. Super administrators set future commission rates and record manual payouts |
+| Reviews | Hide or restore driver, merchant and product reviews with an audit reason |
 | Activity log | Inspect administrator, target, action, reason and time for console changes (filterable by section, including settings, administrators and profiles) |
 | Settings | Support details shown in the customer footer; GrabRide/GrabFood/GrabExpress booking switches; customer/merchant registration switches; customer announcement banner with preview; maintenance mode with customer message. Saves require a reason and are rejected if another admin saved first |
 | Administrators | Directory of every administrator profile and role (filter by role/status); add an email administrator with a role and a temporary password; change another administrator's role; suspend/reactivate; sign out all of their sessions. You cannot act on your own account here |

@@ -80,6 +80,7 @@ export default function LoginPage() {
         <p className="text-center text-sm text-muted">
           {t("login.newHere")} <Link href="/register" className="font-semibold text-brand">{t("login.createAccount")}</Link>
         </p>
+        <Link className="block text-center text-sm font-semibold text-brand" href="/recover">{t("auth.forgot")}</Link>
       </form>
     </div>
   );

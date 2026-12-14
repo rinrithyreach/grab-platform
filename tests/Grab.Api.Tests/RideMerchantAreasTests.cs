@@ -56,7 +56,7 @@ public partial class ApiTests
             var db = scope.ServiceProvider.GetRequiredService<GrabDbContext>();
             var users = Enumerable.Range(0, 105).Select(i => new User { FullName = $"Rider {i}", PhoneNumber = $"+85580{i:0000000}", Role = Role.Merchant, PasswordHash = "test-fixture-only" }).ToArray();
             db.Users.AddRange(users);
-            db.Merchants.AddRange(users.Select(user => new Merchant { UserId = user.Id, Service = MerchantServiceKind.GrabRide, BusinessName = user.FullName, OwnerName = user.FullName, Address = "GPS: 11.556400, 104.928200" }));
+            db.Merchants.AddRange(users.Select(user => new Merchant { Approval = "Approved", UserId = user.Id, Service = MerchantServiceKind.GrabRide, BusinessName = user.FullName, OwnerName = user.FullName, Address = "GPS: 11.556400, 104.928200" }));
             changedAccount = users[0].Id;
             await db.SaveChangesAsync();
         }

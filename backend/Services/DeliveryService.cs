@@ -17,7 +17,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         delivery.ScheduledPickupAt, delivery.Stops.OrderBy(x => x.Position).Select(x => new DeliveryStopDto(
             x.Id, x.Position, x.RecipientName, x.RecipientPhone, x.Address, x.Latitude, x.Longitude,
             x.Description, x.ParcelSize, x.WeightKg, x.CodAmount, x.CodCollected, x.CodPaidOut,
-            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason, x.DeliveryPin != null, sender ? x.DeliveryPin : null)).ToList(),
+            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason, x.DeliveryPin != null, sender ? x.DeliveryPin : null, x.CodReturned)).ToList(),
         delivery.BaseFare, delivery.DistanceFare, delivery.VehicleFare, delivery.SizeFare,
         delivery.ExtraStopFare, delivery.InsuranceFare, delivery.CodFee, delivery.TotalFare,
         delivery.CodAmount, delivery.DistanceKm, delivery.PricingMode,
@@ -33,7 +33,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         .Include(x => x.Stops).AsSplitQuery();
 
     private async Task<Merchant> Courier(Guid userId, CancellationToken ct) =>
-        await db.Merchants.SingleOrDefaultAsync(x => x.UserId == userId && x.Service == MerchantServiceKind.GrabExpress, ct)
+        await db.Merchants.SingleOrDefaultAsync(x => x.UserId == userId && x.Approval == "Approved" && x.Service == MerchantServiceKind.GrabExpress, ct)
         ?? throw new ApiException(403, "Only GrabExpress merchants can handle parcel deliveries.");
 
     private static void CheckPage(int page)
@@ -145,11 +145,9 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
             && (x.Status == ParcelDeliveryStatus.Accepted || x.Status == ParcelDeliveryStatus.PickedUp
                 || x.Status == ParcelDeliveryStatus.InTransit), ct);
         if (active is not null) return new([], Dto(active));
-        // Existing GrabExpress business profiles do not specify a vehicle. Until courier
-        // registration gains that choice, they can claim motorcycle-sized jobs only.
         var now = DateTimeOffset.UtcNow;
         var pending = await Details().AsNoTracking().Where(x => x.CourierMerchantId == null
-            && x.VehicleType == DeliveryVehicleType.Motorcycle
+            && x.VehicleType == courier.CourierVehicle
             && (x.Status == ParcelDeliveryStatus.Pending
                 || x.Status == ParcelDeliveryStatus.Scheduled && x.ScheduledPickupAt <= now.AddMinutes(30)))
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Take(25).ToListAsync(ct);
@@ -166,8 +164,8 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
             ?? throw new ApiException(404, "Delivery not found.");
         if (delivery.CourierMerchantId is not null || delivery.Status is not (ParcelDeliveryStatus.Pending or ParcelDeliveryStatus.Scheduled))
             throw new ApiException(409, "This delivery is no longer available.");
-        if (delivery.VehicleType != DeliveryVehicleType.Motorcycle)
-            throw new ApiException(403, "This delivery needs a courier vehicle that is not registered yet.");
+        if (delivery.VehicleType != courier.CourierVehicle)
+            throw new ApiException(403, "Choose a job matching your courier vehicle.");
         if (delivery.Status == ParcelDeliveryStatus.Scheduled && delivery.ScheduledPickupAt > DateTimeOffset.UtcNow.AddMinutes(30))
             throw new ApiException(409, "This scheduled delivery is not ready for pickup yet.");
         if (await db.ParcelDeliveries.AnyAsync(x => x.CourierMerchantId == courier.Id
@@ -246,6 +244,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         {
             if (stop.Status != DeliveryStopStatus.Delivered || !stop.CodCollected)
                 throw new ApiException(409, "Deliver and collect the cash before confirming payout.");
+            if (stop.CodPaidOut) throw new ApiException(409,"Payout already recorded.");
             stop.CodPaidOut = true;
         }
         else

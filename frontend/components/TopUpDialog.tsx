@@ -23,11 +23,11 @@ const POLL_MS = 2000;
 /** What the customer scans and pays: riel for a KHR top-up, otherwise the dollar amount. */
 const paidText = (t: TopUp) => t.currency === "KHR" ? riel(t.paidAmount ?? usdToKhr(t.amount)) : money(t.amount);
 
-export default function TopUpDialog({ amount, onClose }: { amount: number; onClose: () => void }) {
+export default function TopUpDialog({ amount, onClose, merchantWallet = false, demo = true }: { amount: number; onClose: () => void; merchantWallet?: boolean; demo?: boolean }) {
   const { t } = useT();
   const { api, user } = useAuth();
   const [ownerId] = useState(user?.id);
-  const [provider] = useState(() => getPaymentProvider(api));
+  const [provider] = useState(() => getPaymentProvider(api, merchantWallet));
   const ref = useRef<HTMLDialogElement>(null);
   const active = useRef(false);
   const expectedId = useRef<string | null>(null);
@@ -72,7 +72,9 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
     const poll = setInterval(() => {
       if (busy) return;
       busy = true;
-      provider.status(pendingId, ctrl.signal).then(handleUpdate, () => { /* try again next time */ })
+      provider.status(pendingId, ctrl.signal).then(handleUpdate, (err) => {
+        if (merchantWallet && !ctrl.signal.aborted && !settled.current && canUpdate()) setError(err instanceof Error ? err.message : t("error.network"));
+      })
         .finally(() => { busy = false; });
     }, POLL_MS);
     return () => { ctrl.abort(); clearInterval(clock); clearInterval(poll); };
@@ -83,11 +85,11 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
   function handleUpdate(latest: TopUp) {
     if (!canUpdate() || settled.current || latest.id !== expectedId.current) return;
     settled.current = latest.status !== "pending";
-    setTopup(latest);
+    setError(""); setTopup(latest);
     if (latest.status === "paid") {
       // `reference` makes this safe to call more than once: the same top-up is credited only once.
       // The wallet is in US dollars; a riel payment credits its dollar amount.
-      topUp(ownerId, latest.amount, { method: latest.currency === "KHR" ? `Bakong KHQR · ${paidText(latest)}` : "Bakong KHQR", reference: latest.id });
+      if (!merchantWallet) topUp(ownerId, latest.amount, { method: latest.currency === "KHR" ? `Bakong KHQR · ${paidText(latest)}` : "Bakong KHQR", reference: latest.id });
       setStep("paid");
       toast(t("wallet.topUpDone", { amount: money(latest.amount) }));
       notify({ id: `wallet:${latest.id}`, kind: "wallet", title: t("notify.walletTitle"), body: t("wallet.topUpDone", { amount: money(latest.amount) }), href: "/wallet" });
@@ -122,9 +124,10 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
   }
 
   async function simulatePayment() {
-    if (!topup || !provider.simulatePaid || !canUpdate()) return;
+    const simulate = merchantWallet && topup?.demo ? api.simulateTopUp : provider.simulatePaid;
+    if (!topup || !simulate || !canUpdate()) return;
     const requestedId = topup.id;
-    try { handleUpdate(await provider.simulatePaid(topup.id)); }
+    try { handleUpdate(await simulate(topup.id)); }
     catch (err) {
       if (canUpdate() && !settled.current && expectedId.current === requestedId) {
         setError(err instanceof Error ? err.message : t("error.generic")); setStep("error");
@@ -156,7 +159,7 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
               <input type="radio" name="topup-method" defaultChecked className="h-4 w-4 accent-[var(--brand)]" />
               <span className="grid h-10 w-10 place-items-center rounded-lg bg-red-600 text-xs font-extrabold text-white" aria-hidden>KHQR</span>
               <span className="flex-1">
-                <span className="block font-semibold">Bakong KHQR</span>
+                <span className="block font-semibold">{demo ? "Demo · " : ""}Bakong KHQR</span>
                 <span className="block text-xs text-muted">{t("topup.methodText")}</span>
               </span>
             </label>
@@ -169,6 +172,7 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
 
         {step === "qr" && topup && (
           <div className="space-y-4 text-center">
+            {(topup.demo || !merchantWallet) && <p className="font-bold text-brand">DEMO · {t("topup.simulate")}</p>}
             <p className="text-sm text-muted">{topup.currency === "KHR" ? t("topup.payKhr", { khr: paidText(topup), amount: money(topup.amount) }) : t("topup.scan")}</p>
             <div className="mx-auto w-fit rounded-2xl border-4 border-red-600 bg-white p-3">
               <p className="mb-2 text-xs font-extrabold tracking-widest text-red-600">KHQR</p>
@@ -182,14 +186,15 @@ export default function TopUpDialog({ amount, onClose }: { amount: number; onClo
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-brand" aria-hidden />
               {t("topup.waiting")} · {mm}:{ss}
             </p>
-            {provider.simulatePaid && (
+            {(provider.simulatePaid || merchantWallet && topup.demo) && (
               // Demo provider only: completes the top-up without a real bank payment.
               <button
                 onClick={simulatePayment}
                 className="btn-outline h-10 w-full text-sm"
               >✅ {t("topup.simulate")}</button>
             )}
-            <button onClick={cancel} className="text-sm text-muted underline hover:text-red-600">{t("topup.cancel")}</button>
+            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            <button onClick={cancel} className="text-sm text-muted underline hover:text-red-600">{t(merchantWallet && !demo ? "common.close" : "topup.cancel")}</button>
           </div>
         )}
 

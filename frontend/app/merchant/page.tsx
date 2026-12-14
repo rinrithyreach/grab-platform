@@ -55,6 +55,7 @@ export default function MerchantPage() {
           <button className="btn-primary w-full">{t(busy ? "login.busy" : "merchant.signIn")}</button>
         </fieldset>
         <p className="border-t border-border pt-5 text-center text-sm text-muted">{t("merchant.new")} <Link href="/merchant/register" className="font-semibold text-brand">{t("merchant.register")}</Link></p>
+        <Link className="block text-center text-sm font-semibold text-brand" href="/recover">{t("auth.forgot")}</Link>
       </form>
     </div>
   </div>;

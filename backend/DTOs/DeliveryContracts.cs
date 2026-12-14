@@ -30,7 +30,7 @@ public record DeliveryStopDto(
     Guid Id, int Position, string RecipientName, string RecipientPhone, string Address,
     double Latitude, double Longitude, string Description, DeliveryParcelSize ParcelSize, decimal WeightKg,
     decimal CodAmount, bool CodCollected, bool CodPaidOut, DeliveryStopStatus Status,
-    DateTimeOffset? DeliveredAt, Guid? ProofPhotoId, string? FailureReason, bool RequiresPin, string? DeliveryPin);
+    DateTimeOffset? DeliveredAt, Guid? ProofPhotoId, string? FailureReason, bool RequiresPin, string? DeliveryPin, bool CodReturned = false);
 
 public record DeliveryCourierLocationDto(double Latitude, double Longitude, double? Accuracy, DateTimeOffset UpdatedAt);
 

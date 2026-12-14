@@ -28,8 +28,72 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
     public DbSet<DeliveryStop> DeliveryStops => Set<DeliveryStop>();
     public DbSet<AccountData> AccountData => Set<AccountData>();
     public DbSet<SharedStorageIdentity> SharedStorageIdentities => Set<SharedStorageIdentity>();
+    public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
+    public DbSet<MerchantFeedback> MerchantFeedback => Set<MerchantFeedback>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<Wallet> Wallets => Set<Wallet>();
+    public DbSet<WalletEntry> WalletEntries => Set<WalletEntry>();
+    public DbSet<WalletTopUp> WalletTopUps => Set<WalletTopUp>();
+    public DbSet<RefundRequest> Refunds => Set<RefundRequest>();
+
+    public DbSet<ProductChoice> Choices => Set<ProductChoice>();
+    public DbSet<Submission> Submissions => Set<Submission>();
+    public DbSet<LoyaltyMember> Members => Set<LoyaltyMember>();
+    public DbSet<CommissionRule> CommissionRules => Set<CommissionRule>();
+    public DbSet<Earning> Earnings => Set<Earning>();
+    public DbSet<Payout> Payouts => Set<Payout>();
+    public DbSet<ConversationPost> ChatPosts => Set<ConversationPost>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<PushNotice> PushNotices => Set<PushNotice>();
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        // Store status alerts alongside the change. Location updates must not produce a new alert.
+        foreach (var entry in ChangeTracker.Entries().Where(x => x.State == EntityState.Modified).ToList())
+        {
+            if (entry.Entity is MerchantOrder o && o.CustomerId is Guid buyer && entry.Property(nameof(o.Status)).IsModified)
+                PushNotices.Add(new PushNotice { UserId=buyer,Title=$"Order · {o.Status}",Path="/orders" });
+            if (entry.Entity is Ride r && r.CustomerId is Guid rider && entry.Property(nameof(r.Status)).IsModified)
+                PushNotices.Add(new PushNotice { UserId=rider,Title=r.Expired ? "Ride request expired" : $"Ride · {r.Status}",Path="/rides" });
+            if (entry.Entity is ParcelDelivery p && entry.Property(nameof(p.Status)).IsModified)
+                PushNotices.Add(new PushNotice { UserId=p.CustomerId,Title=$"Parcel · {p.Status}",Path="/deliveries" });
+        }
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<MerchantListing>().HasMany(l => l.Choices).WithOne().HasForeignKey(v => v.ListingId);
+        b.Entity<ProductChoice>().ToTable(t => t.HasCheckConstraint("CK_Choice", "[Stock] >= 0 AND [Price] > 0"));
+        b.Entity<MerchantOrder>().Property(o => o.DeliveryIssue).HasMaxLength(300);
+        b.Entity<Submission>().HasIndex(x => x.CreatedAt);
+        b.Entity<LoyaltyMember>().HasIndex(x => x.Code).IsUnique();
+        b.Entity<Earning>().HasIndex(x => new { x.OrderId, x.Source, x.Refund }).IsUnique();
+        b.Entity<Earning>().HasIndex(x => new { x.UserId, x.Demo });
+        b.Entity<Payout>().HasIndex(x => new { x.UserId, x.Demo }).IsUnique().HasFilter("[Status] = 'Pending'");
+        b.Entity<ConversationPost>().HasIndex(x => new { x.BookingId, x.Id });
+        b.Entity<PushDevice>().HasIndex(x => x.UserId);
+        b.Entity<Merchant>().Property(x => x.Approval).HasMaxLength(16).IsConcurrencyToken();
+        b.Entity<Merchant>().Property(x => x.ApprovalNote).HasMaxLength(300);
+        b.Entity<MerchantOrder>().HasOne<Driver>().WithMany().HasForeignKey(o => o.DriverId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantOrder>().HasOne<Wallet>().WithMany().HasForeignKey(o => o.WalletId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantOrder>().HasOne(o => o.Refund).WithOne().HasForeignKey<RefundRequest>(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<RecoveryCode>().HasOne<User>().WithOne().HasForeignKey<RecoveryCode>(x => x.UserId);
+        b.Entity<SupportTicket>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantFeedback>().HasOne<Merchant>().WithMany().HasForeignKey(x => x.MerchantId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantFeedback>().HasOne<User>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantFeedback>().HasOne<Ride>().WithMany().HasForeignKey(x => x.RideId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantFeedback>().HasOne<MerchantOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantFeedback>().HasIndex(x => new { x.OrderId, x.ListingId }).IsUnique().HasFilter("[OrderId] IS NOT NULL");
+        b.Entity<MerchantFeedback>().HasIndex(x => x.RideId).IsUnique();
+        b.Entity<MerchantFeedback>().ToTable(t => t.HasCheckConstraint("CK_Feedback_Source", "[Rating] BETWEEN 1 AND 5 AND (([OrderId] IS NULL AND [RideId] IS NOT NULL AND [ListingId] IS NULL) OR ([RideId] IS NULL AND [OrderId] IS NOT NULL))"));
+        b.Entity<Wallet>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Wallet>().HasIndex(x => new { x.UserId, x.Demo }).IsUnique();
+        b.Entity<Wallet>().ToTable(t => t.HasCheckConstraint("CK_Wallet_Balance", "[Balance] >= 0"));
+        b.Entity<WalletEntry>().HasOne<Wallet>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<WalletEntry>().HasIndex(x => new { x.Reference, x.Kind }).IsUnique();
+        b.Entity<WalletTopUp>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<WalletTopUp>().HasIndex(x => x.PaymentHash).IsUnique();
         b.Entity<User>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<User>().Property(x => x.SecurityVersion).IsConcurrencyToken();
         b.Entity<UserProfilePhoto>().HasKey(x => x.UserId);

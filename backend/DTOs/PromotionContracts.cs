@@ -12,6 +12,6 @@ public record SavePromotionRequest(
     [Required, StringLength(300, MinimumLength = 3)] string Reason);
 
 public record PromotionTarget(string StoreId, string StoreName, string ProductId, string ProductName);
-public record OrderQuoteRequest(Guid MerchantId, List<OrderItemRequest> Items, [StringLength(32)] string? PromoCode = null);
+public record OrderQuoteRequest(Guid MerchantId, List<OrderItemRequest> Items, [StringLength(32)] string? PromoCode = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false);
 public record OrderQuoteDto(decimal Subtotal, decimal Discount, decimal CodeDiscount, decimal DeliveryFee,
     decimal Total, string? PromoCode, List<string> PromotionNames);

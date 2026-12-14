@@ -45,16 +45,20 @@ export interface RideMerchantRegistrationProfile {
   openingHours: string;
   vehicleType: RideVehicleType;
 }
-export interface MerchantProfile extends MerchantProfileRequest { id: string }
+export type Vehicle = "Motorcycle" | "Rickshaw" | "Car";
+export type Variant = { id: string; name: string; stock: number; price: number };
+export interface MerchantProfile extends MerchantProfileRequest { isOpen?: boolean; pausedUntil?: string | null; courierVehicle?: Vehicle; id: string; approval?: string; approvalNote?: string | null }
 export type MerchantPublic = Omit<MerchantProfile, "ownerName" | "motorcycleLicensePlate">;
 export interface MerchantListingRequest {
+  gallery?: string[];
+  choices?: (Omit<Variant, "id"> & { id?: string; originalStock?: number })[];
   title: string; description: string; price: number; imageId: string; isPublished: boolean; showInSlideshow: boolean;
   categoryId?: string | null;
   stock?: number | null;
   originalStock?: number | null;
 }
 export interface MerchantListing extends MerchantListingRequest { id: string; imageUrl: string; updatedAt: string }
-export interface MerchantOffer { id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null; stock?: number | null }
+export interface MerchantOffer { choices?: Variant[]; gallery?: string[]; cartKey?: string; id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null; stock?: number | null }
 export interface MerchantSales {
   days: { date: string; orders: number; netSales: number }[];
   products: { listingId: string; title: string; units: number; grossSales: number }[];
@@ -65,31 +69,33 @@ export interface ParcelStop {
   description: string; weightKg: number; parcelSize: "Documents" | "Small" | "Medium" | "Large"; codAmount: number;
 }
 export interface ParcelRequest {
+  vehicleType?: Vehicle; insuranceTier?: "Basic" | "Standard" | "Premium";
   pickupName: string; pickupPhone: string; pickupAddress: string; pickupLatitude: number; pickupLongitude: number;
   stops: ParcelStop[]; serviceType: "Instant" | "Scheduled" | "SameDay"; scheduledPickupAt: string | null;
   prohibitedItemsAcknowledged: boolean; requireDeliveryPin: boolean;
 }
-export interface ParcelQuote {
+export interface ParcelQuote { codFee?: number; insuranceFare?: number; codAmount?: number;
   totalFare: number; distanceKm: number; etaMinutes: number; expiresAt: string;
 }
 export interface ParcelDelivery extends Omit<ParcelRequest, "stops" | "prohibitedItemsAcknowledged" | "requireDeliveryPin"> {
   id: string; createdAt: string; updatedAt: string; totalFare: number; courierName: string | null; courierPhone: string | null;
   courierLocation: RideDriverLocation | null;
   status: "Pending" | "Scheduled" | "Accepted" | "PickedUp" | "InTransit" | "Delivered" | "Failed" | "Cancelled";
-  stops: (ParcelStop & { id: string; status: "Pending" | "Failed" | "Delivered" | "Returned"; codCollected: boolean; failureReason: string | null; requiresPin: boolean; deliveryPin: string | null })[];
+  stops: (ParcelStop & { id: string; status: "Pending" | "Failed" | "Delivered" | "Returned"; codCollected: boolean; codPaidOut?: boolean; codReturned?: boolean; failureReason: string | null; requiresPin: boolean; deliveryPin: string | null })[];
 }
 export interface CourierInbox {
   activeDelivery: ParcelDelivery | null;
-  requests: { id: string; pickupAddress: string; dropoffAddresses: string[]; totalWeightKg: number; totalFare: number; scheduledPickupAt: string | null }[];
+  requests: { id: string; vehicleType?: Vehicle; codAmount?: number; pickupAddress: string; dropoffAddresses: string[]; totalWeightKg: number; totalFare: number; scheduledPickupAt: string | null }[];
 }
 export interface MerchantDashboard { profile: MerchantProfile; listings: MerchantListing[] }
 export interface RideMerchantArea { id: string; name: string; address: string; openingHours: string; vehicleType: RideVehicleType }
 export interface MerchantStorefront { merchant: MerchantPublic; listings: MerchantOffer[] }
 /** Pending → Accepted → OnTheWay → Delivered; Rejected (by the store) or Cancelled (by the customer) end it early. */
 export type MerchantOrderStatus = "Pending" | "Accepted" | "OnTheWay" | "Delivered" | "Rejected" | "Cancelled";
-export type OrderPaymentMethod = "Cash" | "Card";
+export type OrderPaymentMethod = "Cash" | "Card" | "Wallet";
 export interface PlaceOrderRequest {
-  merchantId: string; items: { listingId: string; quantity: number }[];
+  scheduledFor?: string; usePoints?: boolean;
+  merchantId: string; items: { listingId: string; choiceId?: string; quantity: number }[];
   deliveryAddress: string; note: string; paymentMethod: OrderPaymentMethod;
   promoCode?: string;
   expectedTotal?: number;
@@ -97,8 +103,11 @@ export interface PlaceOrderRequest {
   currency?: Currency;
 }
 export interface OrderQuote { subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
-export interface MerchantOrderItem { listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
+export interface MerchantOrderItem { choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
 export interface MerchantOrder {
+  scheduledFor?: string | null; deliveryIssue?: string | null; pointsSpent?: number;
+  driverRequested?: boolean; driverId?: string | null; driverLocation?: RideDriverLocation | null;
+  refundStatus?: string | null; refundResponse?: string | null;
   id: string; merchantId: string; merchantName: string; service: MerchantServiceKind; status: MerchantOrderStatus;
   paymentMethod: OrderPaymentMethod; items: MerchantOrderItem[]; subtotal: number; deliveryFee: number; total: number;
   discount?: number; codeDiscount?: number; promoCode?: string | null;
@@ -113,6 +122,8 @@ export interface BookRideRequest {
   destinationLatitude: number; destinationLongitude: number; vehicleType?: RideVehicleType;
 }
 export interface Ride extends BookRideRequest {
+  expired?: boolean;
+  reviewed?: boolean;
   vehicleType: RideVehicleType;
   /** Null for a guest ride. */
   id: string; customerId: string | null; driverId: string | null; fare: number; pricingMode: string;
@@ -137,20 +148,20 @@ export interface Review { id: string; rideId: string; driverId: string; rating: 
  * The backend decides how many banners there are and their order.
  */
 /**
- * Wallet top-up through a payment provider (Bakong KHQR). NOT BUILT IN THE BACKEND YET —
- * the website uses a demo provider until NEXT_PUBLIC_PAYMENT_PROVIDER=api (see lib/payments.ts).
+ * The SQL wallet uses this contract. The sample catalogue keeps its own demo balance.
  *
  * Contract for the backend (all need login):
  *   POST /api/wallet/topups          body { amount, currency, method: "bakong_khqr" }  -> TopUp (status "pending")
  *        `amount` is the USD credited to the wallet; `currency` ("USD" | "KHR") is what the customer pays in.
- *        The backend asks Bakong for a KHQR code for `paidAmount` in that currency and returns it in `qr`.
+ *        The backend generates a KHQR code for `paidAmount` in that currency and returns it in `qr`.
  *   GET  /api/wallet/topups/{id}                                             -> TopUp (latest status)
  *        The backend checks the payment with Bakong (e.g. by the KHQR md5 hash) and, the first
  *        time it sees "paid", credits the user's wallet. Calling it again must not credit twice.
- *   POST /api/wallet/topups/{id}/cancel                                      -> TopUp (status "cancelled")
+ *   POST /api/wallet/topups/{id}/cancel                                      -> TopUp (live payments remain checkable)
  */
 export type TopUpStatus = "pending" | "paid" | "expired" | "failed" | "cancelled";
 export interface TopUp {
+  demo?: boolean;
   id: string;
   amount: number;          // USD credited to the wallet
   currency: Currency;      // what the customer pays in
@@ -163,6 +174,21 @@ export interface TopUp {
   paidAt?: string | null;
 }
 
+export interface OperationRow { id: string; title: string; body: string; status: string; reply?: string; total?: number; service?: string; createdAt: string }
+export type QueueKind = "merchants" | "support" | "refunds";
+export interface DailyReport { date: string; bookings: number; completed: number; food: number; shop: number; rides: number; parcels: number; refunds: number }
+export interface SupportTicket { id: string; subject: string; message: string; reply: string | null; createdAt: string }
+export interface DriverJobs {
+  rider: { rideId: string; name: string; phone: string } | null;
+  rides: Ride[]; rideTotal: number; foodTotal: number; isAvailable: boolean; vehicleType: string;
+  food: { id: string; issue?: string; merchant: string; pickup: string; address: string | null; phone: string | null; cashDue: number; currency: Currency; exchangeRate: number; status: string; assigned: boolean; deliveryFee: number }[];
+}
+export interface ServerWallet {
+  balance: number; demo: boolean;
+  pending: { id: string; amount: number; createdAt: string }[];
+  txns: { id: string; description: string; amount: number; createdAt: string; kind: string; reference: string }[];
+}
+export interface FeedbackSummary { rating: number; count: number; recent: { id: string; comment: string; rating: number; createdAt: string }[] }
 export interface Banner {
   id: string;
   imageUrl: string;      // full URL of the picture; shown full-width in the home hero, so use wide images (e.g. 1920×520). Edges may be cropped on phones.
@@ -203,16 +229,38 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     session = next;
     listeners.forEach((listener) => listener(next));
   }
+  const attempts = new Map<string,string>();
+  // Keep only a digest and a random request ID. A lost response can be retried across a reload.
+  async function submission(path: string, body: unknown, owner: string) {
+    const raw = JSON.stringify([owner,path,body]);
+    const sha = globalThis.crypto?.subtle;
+    const digest = sha ? Array.from(new Uint8Array(await sha.digest("SHA-256",new TextEncoder().encode(raw)))).join("-") : raw;
+    const key = "booking-attempt-" + digest;
+    let id = attempts.get(key);
+    if (sha) try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (saved?.until > Date.now()) id = saved.id;
+    } catch { /* Memory still protects retries in the same tab. */ }
+    if (!id) {
+      id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),n => n.toString(16).padStart(2,"0")).join("");
+      attempts.set(key,id);
+      if (sha) try { sessionStorage.setItem(key,JSON.stringify({id, until: Date.now()+86400000})); } catch {}
+    }
+    return { id, clear() { attempts.delete(key); if (sha) try { sessionStorage.removeItem(key); } catch {} } };
+  }
   async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal, authenticated = true, extraHeaders?: Record<string, string>): Promise<T> {
     if (session && Date.parse(session.expiresAt) <= Date.now()) setSession(null);
     const requestToken = authenticated ? session?.accessToken : undefined;
     const version = sessionVersion;
     const timeout = AbortSignal.timeout(12000);
     const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+    const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|deliveries|wallet\/topups)$/.test(path)
+      ? await submission(path,body,authenticated ? session?.user.id ?? "anon" : "guest") : null;
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
       method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store", credentials: "omit",
       redirect: "error", referrerPolicy: "no-referrer",
       headers: { ...(body === undefined || multipart ? {} : { "Content-Type": "application/json" }),
+        ...(attempt ? { "Idempotency-Key":attempt.id } : {}),
         ...extraHeaders,
         ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}) },
       body: body === undefined ? undefined : multipart ? body as FormData : JSON.stringify(body),
@@ -224,6 +272,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
       throw new ApiError(response.status, problem);
     }
     const result = await response.json() as T;
+    attempt?.clear();
     // Do not render private data from a request made before logout/account switching.
     if (authenticated && requestToken && version !== sessionVersion)
       throw new DOMException("The account changed while the request was pending.", "AbortError");
@@ -245,6 +294,32 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     return result.profile;
   }
   return {
+    read: <T,>(path: string, signal?: AbortSignal) => request<T>("/api/" + path, "GET", undefined, signal),
+    post: <T = {saved: boolean},>(path: string, body?: unknown) => request<T>("/api/" + path, "POST", body),
+    productPhoto: (id: string) => assetUrl("/api/merchant-images/" + encodeURIComponent(id)),
+    orderHistory: (query: string, signal: AbortSignal) => request<{ orders: MerchantOrder[]; page: number; pageSize: number; total: number; pending: number }>(`/api/order-history?${query}`, "GET", undefined, signal),
+    searchOffers: (query: string, signal: AbortSignal) => request<MerchantOffer[]>(`/api/merchants/offers?search=${encodeURIComponent(query)}`, "GET", undefined, signal, false),
+    resetPassword: (phoneNumber: string, code: string, newPassword: string) => request("/api/auth/reset-password", "POST", { phoneNumber, code, newPassword }, undefined, false),
+    changePassword: (currentPassword: string, newPassword: string) => request("/api/auth/password", "POST", { currentPassword, newPassword }),
+    backupCode: (currentPassword: string) => request<{ code: string; expiresAt: string }>("/api/auth/recovery-code", "POST", { currentPassword }),
+    assist: (phoneNumber: string, reason: string) => request<{ code: string; expiresAt: string }>("/api/auth/assisted-reset", "POST", { phoneNumber, reason }),
+    tickets: (signal?: AbortSignal) => request<SupportTicket[]>("/api/support", "GET", undefined, signal),
+    openTicket: (subject: string, message: string) => request("/api/support", "POST", { subject, message }),
+    queue: (kind: QueueKind, signal: AbortSignal, page = 1) => request<OperationRow[]>(`/api/admin/operations/${kind}?page=${page}`, "GET", undefined, signal),
+    decide: (kind: QueueKind, id: string, action: string, reason: string) => request(`/api/admin/operations/${kind}/${encodeURIComponent(id)}`, "POST", { action, reason }),
+    trends: (days: number, signal: AbortSignal) => request<DailyReport[]>(`/api/admin/operations/analytics/daily?days=${days}`, "GET", undefined, signal),
+    serverWallet: (signal?: AbortSignal) => request<ServerWallet>("/api/wallet", "GET", undefined, signal),
+    simulateTopUp: (id: string) => request<TopUp>(`/api/wallet/topups/${encodeURIComponent(id)}/simulate`, "POST"),
+    refund: (id: string, reason: string) => request(`/api/orders/${encodeURIComponent(id)}/refund`, "POST", { reason }),
+    feedback: (merchantId: string, listingId: string | undefined, signal: AbortSignal) =>
+      request<FeedbackSummary>(`/api/feedback/${encodeURIComponent(merchantId)}${listingId ? "?listingId=" + encodeURIComponent(listingId) : ""}`, "GET", undefined, signal, false),
+    myFeedback: (orderId: string, signal: AbortSignal) => request<(string | null)[]>(`/api/feedback/orders/${encodeURIComponent(orderId)}/mine`, "GET", undefined, signal),
+    addFeedback: (body: { orderId?: string; rideId?: string; listingId?: string; rating: number; comment?: string }) => request("/api/feedback", "POST", body),
+    driverVehicles: (signal: AbortSignal) => request<RideVehicleType[]>("/api/driver-jobs/vehicles", "GET", undefined, signal, false),
+    driverJobs: (signal: AbortSignal) => request<DriverJobs>("/api/driver-jobs", "GET", undefined, signal),
+    foodJob: (id: string, step: "request" | "claim" | "pickup" | "deliver") => request(`/api/driver-jobs/${encodeURIComponent(id)}/${step}`, "POST"),
+    updateFoodLocation: (id: string, location: RideLocation | null, signal?: AbortSignal) =>
+      request(`/api/driver-jobs/${encodeURIComponent(id)}/location`, location ? "PATCH" : "DELETE", location ?? undefined, signal),
     platformSettings: (signal?: AbortSignal) => request<PlatformSettings>("/api/platform/settings", "GET", undefined, signal, false),
     adminSettings: (signal?: AbortSignal) => request<AdminSettings>("/api/admin/settings", "GET", undefined, signal),
     saveAdminSettings: (body: PlatformSettings & { version: string; reason: string }) => request<AdminSettings>("/api/admin/settings", "PATCH", body),
@@ -281,7 +356,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     adminPromotionTargets: (signal?: AbortSignal) => request<PromotionTarget[]>("/api/admin/promotions/targets", "GET", undefined, signal),
     adminSavePromotion: (body: SavePromotion, id?: string) => request<{ id?: string }>(id ? `/api/admin/promotions/${encodeURIComponent(id)}` : "/api/admin/promotions", id ? "PUT" : "POST", body),
     adminDeletePromotion: (id: string, reason: string) => request<{ saved: boolean }>(`/api/admin/promotions/${encodeURIComponent(id)}?${new URLSearchParams({ reason })}`, "DELETE"),
-    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
+    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
     /** Creates a banner when `id` is omitted (image required), otherwise updates it (image optional). */
     adminSaveBanner: (body: SaveAdminBanner, image: File | null, id?: string) => {
       const form = new FormData();
@@ -334,7 +409,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
       return { ...data, listings: data.listings.map(withImage) };
     },
     placeOrder: (body: PlaceOrderRequest) => request<MerchantOrder>("/api/orders", "POST", body),
-    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
+    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
     placeGuestOrder: (body: { order: PlaceOrderRequest; contactName: string; contactPhone: string }) => request<{ order: MerchantOrder; accessToken: string }>("/api/orders/guest", "POST", body, undefined, false),
     guestOrder: (id: string, token: string, signal?: AbortSignal) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}`, "GET", undefined, signal, false, { "X-Guest-Order-Token": token }),
     cancelGuestOrder: (id: string, token: string) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}/cancel`, "POST", undefined, undefined, false, { "X-Guest-Order-Token": token }),

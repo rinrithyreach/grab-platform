@@ -154,7 +154,7 @@ export default function ProfilePage() {
 }
 
 function CustomerProfilePage() {
-  const { t } = useT();
+  const { t, pick } = useT();
   const { user, ready, logout } = useAuth();
   const { addresses } = useProfile();
   const { balance, hasWallet } = useWallet(user?.id);
@@ -165,6 +165,13 @@ function CustomerProfilePage() {
       <h1 className="text-3xl font-bold">{t("profile.title")}</h1>
 
       <div className="content-fade-in">
+      {user && user.role !== "Admin" && <div className="my-4 flex flex-wrap gap-2">
+        {user.role === "Driver" && <Link className="btn-primary" href="/driver">{t("jobs.title")}</Link>}
+        <Link className="btn-outline" href="/messages">{pick("Messages & alerts","សារ និងការជូនដំណឹង")}</Link>
+        {user.role==="Customer" && <Link className="btn-outline" href="/rewards">{pick("Rewards & referrals","រង្វាន់ និងការណែនាំ")}</Link>}
+        <Link className="btn-outline" href="/security">{t("auth.security")}</Link>
+        <Link className="btn-outline" href="/support">{t("help.title")}</Link>
+      </div>}
       {/* Account */}
       <section className="card mt-6 flex flex-wrap items-start gap-4 p-5 sm:items-center">
         {user ? (
@@ -188,7 +195,7 @@ function CustomerProfilePage() {
       {user && hasWallet && <Link href="/wallet" className="card group mt-4 flex items-center gap-4 p-5 transition hover:border-brand hover:shadow-md">
         <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand"><Icon name="wallet" className="h-6 w-6" /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm text-muted">{t("wallet.name")}</span>
+          <span className="block text-sm text-muted">{pick("Sample store wallet", "កាបូបហាងគំរូ")}</span>
           <span className="block text-2xl font-bold tabular-nums">{money(balance)}</span>
         </span>
         <span className="btn-primary pointer-events-none h-10 shrink-0 px-4 text-sm">

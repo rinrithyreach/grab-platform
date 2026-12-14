@@ -6,7 +6,7 @@
  *  - "api": the real thing, through the backend's /api/wallet/topups endpoints
  *    (contract documented above `TopUp` in lib/api.ts). The backend talks to Bakong.
  *
- * Switch with NEXT_PUBLIC_PAYMENT_PROVIDER=api once the backend endpoints exist.
+ * Merchant top-ups use the API and its configured payment mode.
  * No page needs to change — they only use the `PaymentProvider` functions below.
  */
 import { recordId } from "./record-id";
@@ -114,7 +114,7 @@ export function apiProvider(api: TopUpApi): PaymentProvider {
   };
 }
 
-/** The provider chosen by NEXT_PUBLIC_PAYMENT_PROVIDER ("demo" unless set to "api"). */
-export function getPaymentProvider(api: TopUpApi): PaymentProvider {
-  return process.env.NEXT_PUBLIC_PAYMENT_PROVIDER === "api" ? apiProvider(api) : demoProvider;
+/** Sample orders cannot spend or create credits in the server wallet. */
+export function getPaymentProvider(api: TopUpApi, merchantWallet = false): PaymentProvider {
+  return merchantWallet ? apiProvider(api) : demoProvider;
 }

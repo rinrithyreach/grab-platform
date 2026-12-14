@@ -50,7 +50,7 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                     .Where(x => f == "" || x.Service == service)
                     .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                     .Select(x => new { x.Id, x.UserId, x.BusinessName, x.OwnerName, x.Service, x.ContactPhone, x.Email, x.Address, x.City,
-                        x.Category, x.Description, x.OpeningHours, x.MotorcycleLicensePlate, x.CreatedAt,
+                        x.Category, x.Description, x.OpeningHours, x.MotorcycleLicensePlate, x.CreatedAt, x.Approval, x.ApprovalNote,
                         IsActive = db.Users.Where(u => u.Id == x.UserId).Select(u => u.IsActive).First() }), page, ct);
             case "listings":
                 return await Page(db.MerchantListings.AsNoTracking()
@@ -194,6 +194,9 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                 || x.MerchantId != null && db.Merchants.Any(m => m.Id == x.MerchantId && m.UserId == id))
                 && (x.Status == RideStatus.Accepted || x.Status == RideStatus.InProgress), ct))
             throw new ApiException(409, "Complete or cancel this account's active ride before suspending it.");
+        if (!r.IsActive && await db.MerchantOrders.AnyAsync(x => x.DriverId != null && db.Drivers.Any(d => d.Id == x.DriverId && d.UserId == id)
+            && (x.Status == MerchantOrderStatus.Accepted || x.Status == MerchantOrderStatus.OnTheWay), ct))
+            throw new ApiException(409, "Finish the driver's delivery first.");
         if (!r.IsActive && await db.ParcelDeliveries.AnyAsync(x => x.CourierMerchantId != null
                 && db.Merchants.Any(m => m.Id == x.CourierMerchantId && m.UserId == id)
                 && (x.Status == ParcelDeliveryStatus.Accepted || x.Status == ParcelDeliveryStatus.PickedUp || x.Status == ParcelDeliveryStatus.InTransit), ct))
@@ -228,6 +231,7 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
     {
         var listing = await db.MerchantListings.Include(x => x.Merchant).SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new ApiException(404, "Listing not found.");
+        if (r.IsPublished && listing.Merchant.Approval != "Approved") throw new ApiException(409, "Approve this merchant first.");
         if (listing.Merchant.Service == MerchantServiceKind.GrabRide) throw new ApiException(400, "Ride partners do not sell listings.");
         if (r.Price is < 0.01m or > 999999.99m || decimal.Round(r.Price, 2) != r.Price)
             throw new ApiException(400, "Enter a USD price between 0.01 and 999999.99 with at most two decimal places.");
@@ -298,6 +302,8 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                 var driver = await db.Drivers.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new ApiException(404, "Driver not found.");
                 if (await db.Rides.AnyAsync(x => x.DriverId == id && (x.Status == RideStatus.Accepted || x.Status == RideStatus.InProgress), ct))
                     throw new ApiException(409, "Finish or cancel the driver's active ride first.");
+                if (await db.MerchantOrders.AnyAsync(x => x.DriverId == id && (x.Status == MerchantOrderStatus.Accepted || x.Status == MerchantOrderStatus.OnTheWay), ct))
+                    throw new ApiException(409, "Finish the driver's delivery first.");
                 driver.IsAvailable = r.Action == "Available";
                 break;
             case "reviews" when r.Action is "Hide" or "Restore":

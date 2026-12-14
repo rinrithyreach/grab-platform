@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useNow } from "@/lib/clock";
 import { useEffect, useState } from "react";
 import type { MerchantDashboard as Dashboard, MerchantListing, MerchantProfile, MerchantProfileRequest } from "@/lib/api";
 import CategoryPicker from "./CategoryPicker";
@@ -75,6 +76,8 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [stock, setStock] = useState(initial?.stock?.toString() ?? "");
+  const [gallery, setGallery] = useState(initial?.gallery ?? []);
+  const [variants,setVariants] = useState((initial?.choices ?? []).map(v => ({ id:v.id, name:v.name, price:String(v.price), stock:String(v.stock), originalStock:v.stock as number | undefined })));
   const [price, setPrice] = useState(initial?.price.toString() ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? null);
   const [published, setPublished] = useState(initial?.isPublished ?? false);
@@ -108,7 +111,8 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
         uploaded = await api.uploadMerchantImage(file);
         setImage(uploaded); setFile(null); setUploading(false);
       }
-      const saved = await api.saveMerchantListing({ title, description, price: Number(price),
+      const saved = await api.saveMerchantListing({ title, description, price: Number(price), gallery,
+        choices:variants.map(v=>({...v,price:Number(v.price),stock:Number(v.stock)})),
         stock: stock === "" ? null : Number(stock), originalStock: initial?.stock ?? null, categoryId, imageId: uploaded.id, isPublished: published, showInSlideshow: featured }, initial?.id);
       onSaved(saved); toast(t("merchant.saved"));
     } catch (err) { setError(errorMessage(err, t)); }
@@ -128,6 +132,33 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
             placeholder={pick("Unlimited", "មិនកំណត់")} value={stock} onChange={e => setStock(e.target.value)} aria-describedby="stock-help" />
           <p className="mt-2 text-xs text-muted" id="stock-help">{pick("Leave blank for unlimited stock. Enter 0 to show sold out. Low stock starts at 5 units.", "ទុកទទេសម្រាប់ស្តុកមិនកំណត់។ បញ្ចូល 0 ដើម្បីបង្ហាញថាអស់ស្តុក។ ស្តុកទាបនៅពេលសល់ 5 ឬតិចជាងនេះ។")}</p>
         </div>
+        <div className="space-y-3 rounded-xl border border-border p-3">
+          <h3 className="font-semibold">{pick("Variants","ជម្រើសផលិតផល")}</h3>
+          <p className="text-xs text-muted">{pick("The price and stock above apply to the standard item. Add a separate price and stock for each option.","កំណត់តម្លៃ និងស្តុកសម្រាប់ជម្រើសនីមួយៗ។")}</p>
+          {variants.map((v,i)=><div key={v.id ?? i} className="grid grid-cols-2 gap-2">
+            <label className="label col-span-2">{pick("Option name","ឈ្មោះជម្រើស")}
+              <input required maxLength={45} className="input" value={v.name} onChange={e=>setVariants(variants.map(x=>x===v?{...x,name:e.target.value}:x))}/></label>
+            <label className="label">USD<input className="input" required type="number" min=".01" step=".01" value={v.price} onChange={e=>setVariants(variants.map(x=>x===v?{...x,price:e.target.value}:x))}/></label>
+            <label className="label">{pick("Stock","ស្តុក")}<input className="input" required type="number" min="0" max="1000000" value={v.stock} onChange={e=>setVariants(variants.map(x=>x===v?{...x,stock:e.target.value}:x))}/></label>
+            <button type="button" className="text-left text-sm text-red-600" onClick={()=>setVariants(variants.filter(x=>x!==v))}>{pick("Remove","លុប")}</button>
+          </div>)}
+          <button type="button" className="btn-outline text-sm" disabled={variants.length>=12} onClick={()=>setVariants([...variants,{name:"",price,stock:"",originalStock:undefined,id:undefined}])}>{pick("+ Add variant","បន្ថែមជម្រើស")}</button>
+        </div>
+        <div className="space-y-2">
+          <label className="label">{pick("Extra photos (up to 5)","រូបថតបន្ថែម (៥ រូប)")}
+            <input type="file" className="input mt-1" multiple accept="image/jpeg,image/png,image/webp" disabled={gallery.length>=5} onChange={async e=>{
+              const files=Array.from(e.target.files??[]); e.target.value="";
+              if (gallery.length+files.length>5 || files.some(f=>f.size>2097152)) { setError(pick("Up to 5 images, 2 MB each.","រូបភាព ៥ រូប មិនលើស ២ MB ក្នុងមួយរូប។")); return; }
+              setBusy(true); setError("");
+              try { for(const file of files) { const uploaded=await api.uploadMerchantImage(file); setGallery(old=>[...old,uploaded.id]); } }
+              catch(err){ setError(errorMessage(err,t)); } finally { setBusy(false); }
+            }}/>
+          </label>
+          <div className="flex flex-wrap gap-2">{gallery.map(id=><button key={id} type="button" className="text-xs text-red-600" onClick={()=>setGallery(gallery.filter(x=>x!==id))}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="size-16 rounded-lg object-cover" src={api.productPhoto(id)} alt=""/>{pick("Remove","លុប")}
+          </button>)}</div>
+        </div>
         {profile.service !== "GrabRide" && <CategoryPicker service={profile.service} value={categoryId} onChange={setCategoryId} />}
         <div><label className="label" htmlFor="listing-image">{t("merchant.image")}</label><input id="listing-image" type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} aria-describedby="listing-image-hint" className="block w-full rounded-xl border border-border p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-2 file:font-semibold file:text-brand" /><p id="listing-image-hint" className="mt-2 text-xs text-muted">{t("merchant.imageHint")}</p></div>
         <div className="space-y-3 rounded-xl bg-brand-soft p-4">
@@ -146,6 +177,7 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
 export default function MerchantDashboard() {
   const { api } = useAuth();
   const { t, pick } = useT();
+  const now = useNow();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -182,11 +214,22 @@ export default function MerchantDashboard() {
   if (!data && !error) return <DashboardSkeleton />;
   if (!data) return <div className="mx-auto max-w-6xl px-4 py-10"><div className="card space-y-4 p-6"><p role="alert">{error}</p><button className="btn-outline" onClick={() => { setError(""); setRetry((n) => n + 1); }}>{t("merchant.retry")}</button></div></div>;
 
+  if (data.profile.approval && data.profile.approval !== "Approved") return <div className="mx-auto max-w-3xl px-4 py-8">
+    <section className="card space-y-3 p-6">
+      <p className="text-sm font-bold text-brand">{data.profile.businessName}</p>
+      <h1 className="text-2xl font-bold">{data.profile.approval === "Pending" ? pick("Awaiting approval", "កំពុងរង់ចាំការអនុម័ត") : pick("Application declined", "ពាក្យស្នើសុំត្រូវបានបដិសេធ")}</h1>
+      <p>{data.profile.approvalNote || pick("An administrator will review your details before you can accept work or publish products.", "អ្នកគ្រប់គ្រងនឹងពិនិត្យព័ត៌មានមុនពេលអ្នកចាប់ផ្ដើមការងារ។")}</p>
+      <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={() => setRetry(n => n+1)}>{pick("Check status", "ពិនិត្យស្ថានភាព")}</button>
+      <Link href="/support" className="btn-outline">{t("help.title")}</Link><Link href="/security" className="btn-outline">{t("auth.security")}</Link></div>
+    </section>
+    <ProfileEditor initial={data.profile} onSaved={profile => setData({ ...data, profile })} />
+  </div>;
   if (data.profile.service === "GrabRide") return <div className="mx-auto max-w-4xl px-4 py-8">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div><p className="text-sm font-semibold text-brand">GrabRide · {data.profile.ownerName}</p><h1 className="mt-2 text-3xl font-bold">{t("merchant.rideDashboard")}</h1><p className="mt-2 text-muted">{t("merchant.rideDashboardIntro")}</p></div>
       <Link href="/" className="btn-outline text-sm">{t("merchant.viewHome")} ↗</Link>
     </div>
+    <Link className="btn-outline mt-3" href="/messages">{pick("Messages","សារ")}</Link>
     <MerchantRideRequests key={`${data.profile.id}-requests`} />
     <WorkScheduleEditor key={data.profile.id} profile={data.profile} onSaved={(profile) => setData((previous) => previous ? { ...previous, profile } : previous)} />
     <ProfileEditor key={`${data.profile.id}-profile`} initial={data.profile} onSaved={(profile) => setData((previous) => previous ? { ...previous, profile } : previous)} />
@@ -206,6 +249,27 @@ export default function MerchantDashboard() {
       <div><p className="text-sm font-semibold text-brand">{data.profile.service} · {data.profile.businessName}</p><h1 className="mt-2 text-3xl font-bold">{t("merchant.dashboard")}</h1><p className="mt-2 text-muted">{t("merchant.dashboardIntro")}</p></div>
       <div className="flex flex-wrap gap-2">{publishedCount > 0 && <Link href={`/partners/${data.profile.id}`} className="btn-outline text-sm">{t("merchant.viewStore")} ↗</Link>}<Link href="/" className="btn-outline text-sm">{t("merchant.viewHome")} ↗</Link></div>
     </div>
+    <div className="mt-5 flex flex-wrap items-center gap-3">
+      <Link className="btn-outline" href="/earnings">{pick("Earnings & payouts","ចំណូល និងការទូទាត់")}</Link>
+      <Link className="btn-outline" href="/messages">{pick("Messages","សារ")}</Link>
+    </div>
+    <details className="card mt-4 p-4">
+      <summary className="cursor-pointer font-semibold">{pick("Store availability","ការបើកហាង")} · {data.profile.pausedUntil && Date.parse(data.profile.pausedUntil)>now ? new Date(data.profile.pausedUntil).toLocaleString(undefined,{timeZone:"Asia/Phnom_Penh"}) : pick("Regular hours","ម៉ោងធម្មតា")} {data.profile.service==="GrabExpress" && " · "+(data.profile.courierVehicle ?? "Motorcycle")}</summary>
+      <form data-availability className="mt-4 flex flex-wrap items-end gap-3" onSubmit={async e=>{
+        e.preventDefault(); const form=new FormData(e.currentTarget);
+        const date=String(form.get("until")||"");
+        try {
+          await api.post("merchants/availability",{ pausedUntil:date ? date+":00+07:00" : null,courierVehicle:form.get("vehicle")??"Motorcycle" });
+          setData(await api.merchantDashboard()); toast(t("merchant.saved"));
+        } catch(err){toast(errorMessage(err,t),"error");}
+      }}>
+        <label className="label">{pick("Pause orders until · Phnom Penh (blank to reopen)","ផ្អាករហូតដល់ · ម៉ោងភ្នំពេញ")}
+          <input className="input mt-1" type="datetime-local" name="until" defaultValue={data.profile.pausedUntil && Date.parse(data.profile.pausedUntil)>now?new Date(Date.parse(data.profile.pausedUntil)+25200000).toISOString().slice(0,16):""}/></label>
+        {data.profile.service==="GrabExpress" && <label className="label">{pick("Courier vehicle","យានដឹកជញ្ជូន")}
+          <select className="input mt-1" name="vehicle" defaultValue={data.profile.courierVehicle}>{["Motorcycle","Rickshaw","Car"].map(v=><option key={v}>{v}</option>)}</select></label>}
+        <button className="btn-primary">{t("profile.save")}</button>
+      </form>
+    </details>
     <div className="mt-7 grid grid-cols-3 gap-3">{([
       ["merchant.total", data.listings.length], ["merchant.published", publishedCount], ["merchant.draft", data.listings.length - publishedCount],
     ] as const).map(([key, count]) => <div key={key} className="card p-4 sm:p-5"><p className="text-xs text-muted sm:text-sm">{t(key)}</p><p className="mt-1 text-3xl font-bold">{count}</p></div>)}</div>

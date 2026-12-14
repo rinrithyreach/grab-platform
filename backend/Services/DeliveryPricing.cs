@@ -24,7 +24,7 @@ public static class DeliveryPricing
             throw new ApiException(400, "Valid latitude and longitude are required for every stop.");
     }
 
-    private static double Kilometres(double lat1, double lon1, double lat2, double lon2)
+    internal static double Kilometres(double lat1, double lon1, double lat2, double lon2)
     {
         const double radius = 6371.0088;
         var dLat = (lat2 - lat1) * Math.PI / 180;

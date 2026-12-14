@@ -27,6 +27,7 @@ public partial class ApiTests
                     $"+855{RandomNumberGenerator.GetInt32(20000000, 99999999)}", f.Password, profile), Json);
                 Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
                 SignIn(merchant, await Read<AuthResponse>(registered));
+                await ApproveMerchant(merchant, f.Password);
                 Assert.Equal(type, (await Read<MerchantDashboardDto>(await merchant.GetAsync("/api/merchants/me"))).Profile.VehicleType);
             }
 

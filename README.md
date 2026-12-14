@@ -4,6 +4,14 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
+## Ten-phase walkthrough
+
+See the [feature and setup guide](OPERATIONS.md) for search, order filters, password recovery, reviews, store hours, distance-based fares, driver dispatch, tracking, wallet payments, invoices, approvals, support and analytics.
+
+Phases 6–10 add booking retries, dispatch recovery, parcel cash collection and returns, product variants, galleries, scheduling, settlement reports, payout requests, booking chat, browser alerts and loyalty rewards. See [the operations guide](OPERATIONS.md#6-booking-retries-and-dispatch-problems) for the demonstration sequence and provider settings.
+
+Apply `dotnet ef database update --project backend` through `FulfillmentAndGrowth` on the API host and restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
+
 ## Try the new features
 
 On the API host, run `dotnet ef database update --project backend` from the repository root and restart the API. The `MerchantInventory` and `ParcelDeliveryPin` migrations preserve existing listings and orders. Frontend-only teammates can continue using the shared API once its host is updated.
@@ -15,7 +23,7 @@ Use two browser tabs, one signed in as a customer and the other as a GrabExpress
 3. **Track inventory.** In **Your listings**, set an available quantity on a published product. Leave it blank for unlimited stock. Orders reserve stock at checkout, including guest orders. Cancellation or rejection returns those units. Published products with five or fewer units appear in the merchant alert. Zero means sold out.
 4. **Review sales.** Buy a listing through the store and mark the order delivered. In **Sales**, check today, the last 7 days or the last 30 days and export the report as CSV. Sales use Phnom Penh dates, exclude delivery fees and reflect discounts. Best sellers show gross product sales before discounts. GrabFood merchants have the same inventory and sales tools.
 
-Parcel booking uses motorcycle service, estimated straight-line fares and simulated cash at pickup. Product sales and parcel fees are separate.
+Parcels can travel by motorcycle, rickshaw or car. Fares use straight-line estimates and simulated cash at pickup. Product sales and parcel fees are separate.
 
 **Running a team clone?** With Node.js 24 installed, run the following from your clone:
 
@@ -32,7 +40,7 @@ Open the local website address printed by Next.js. Team mode connects to the pro
 - [Frontend audit and verification](frontend/AUDIT.md)
 - [Security review, fixes and remaining limitations](SECURITY_AUDIT.md)
 - [Run the ASP.NET Core / Entity Framework API](backend/README.md)
-- [Next backend integration phase](backend/IMPLEMENTATION_PLAN.md)
+- [Original backend integration plan](backend/IMPLEMENTATION_PLAN.md)
 
 ## Research outline
 

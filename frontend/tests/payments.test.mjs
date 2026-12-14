@@ -33,7 +33,7 @@ test("valid top-ups accept every whole-cent amount within the limits", async () 
 
 test("demo Bakong provider: pending -> paid, cancel, and refuses bad amounts", () => withBrowser(async () => {
   const { demoProvider, getPaymentProvider } = await loadLib("payments", "local-store", "currency");
-  assert.equal(getPaymentProvider({}).kind, "demo"); // default when NEXT_PUBLIC_PAYMENT_PROVIDER isn't "api"
+  assert.equal(getPaymentProvider({}).kind, "demo"); // Sample stores always use the browser demo.
 
   const t = await demoProvider.create(1);
   assert.equal(t.status, "pending");

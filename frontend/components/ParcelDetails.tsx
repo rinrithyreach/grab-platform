@@ -27,7 +27,7 @@ export function useParcelFeed<T>(read: (signal: AbortSignal) => Promise<T>) {
     } catch (err) { if (!signal.aborted && current === version.current) setLoadError(errorMessage(err, t)); }
   }, 3500), [read, revision, t]);
 
-  async function act(change: () => Promise<ParcelDelivery>, update: (previous: T, next: ParcelDelivery) => T) {
+  async function act<R>(change: () => Promise<R>, update: (previous: T, next: R) => T) {
     if (changing.current) return;
     changing.current = true;
     version.current++;
@@ -59,6 +59,7 @@ export default function ParcelDetails({ parcel, courier = false }: { parcel: Par
         <p className="mt-1 text-xs text-muted">#{parcel.id.slice(0, 8).toUpperCase()} · {new Date(parcel.createdAt).toLocaleString(dateLocale)}</p>
       </div>
       <strong className="text-xl">{money(parcel.totalFare)}</strong>
+      <p className="w-full text-sm text-muted">{parcel.vehicleType} · {parcel.serviceType} · {parcel.insuranceTier}</p>
     </header>
     {parcel.scheduledPickupAt && <p className="text-sm font-semibold">{pick("Pickup", "ពេលយកកញ្ចប់")} · {new Date(parcel.scheduledPickupAt).toLocaleString(dateLocale)}</p>}
     <div className="border-l-2 border-brand pl-4 text-sm">
@@ -71,6 +72,7 @@ export default function ParcelDetails({ parcel, courier = false }: { parcel: Par
       <p>{s.address}</p>
       <a className="text-brand underline" href={`tel:${s.recipientPhone}`}>{s.recipientPhone}</a>
       <p className="mt-1 text-muted">{s.description} · {s.weightKg} kg</p>
+      {s.codAmount>0 && <p className="font-semibold">COD · {money(s.codAmount)} · {s.codReturned ? pick("Cash returned","បានប្រគល់ប្រាក់ត្រឡប់") : s.codPaidOut ? pick("Paid to sender","បានបង់ជូនអ្នកផ្ញើ") : s.codCollected ? pick("Collected","បានប្រមូល") : pick("Uncollected","មិនទាន់ប្រមូល")}</p>}
       {s.status !== "Pending" && <p className="font-semibold">{t(`express.status.${s.status}`)} {s.failureReason}</p>}
       {!courier && s.deliveryPin && <div className="mt-2 rounded-xl bg-brand-soft p-3">
         <p className="font-bold text-brand">PIN · <span className="tracking-widest">{s.deliveryPin}</span></p>

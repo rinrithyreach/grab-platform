@@ -1,0 +1,88 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useAuth, errorMessage } from "@/lib/auth";
+import { useT } from "@/lib/i18n";
+import { formatPaid } from "@/lib/currency";
+import { money } from "@/lib/brand";
+import { refreshWhileVisible } from "@/lib/visible-refresh";
+import type { DriverJobs } from "@/lib/api";
+import MerchantRideNavigation from "@/components/MerchantRideNavigation";
+import RideLocationSharing from "@/components/RideLocationSharing";
+
+export default function DriverPage() {
+  const { user, ready } = useAuth();
+  const { t, pick } = useT();
+  return <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
+    <Link className="text-brand" href="/profile">← {t("profile.title")}</Link>
+    <h1 className="text-3xl font-bold">{t("jobs.title")}</h1>
+    {!ready ? t("common.loading") : user?.role === "Driver" ? <Jobs key={user.id} /> :
+      <p>{pick("Sign in with a driver account.","សូមចូលដោយគណនីអ្នកបើកបរ។")} <Link href="/login" className="underline">{t("nav.login")}</Link></p>}
+  </main>;
+}
+
+function Jobs() {
+  const { api } = useAuth();
+  const { t, pick } = useT();
+  const [data,setData] = useState<DriverJobs>();
+  const [error,setError] = useState("");
+  const [loadError,setLoadError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [revision,refresh] = useState(0);
+  useEffect(() => refreshWhileVisible(async signal => {
+    try { const result = await api.driverJobs(signal); if (!signal.aborted) { setData(result); setLoadError(""); } }
+    catch (e) { if (!signal.aborted) setLoadError(errorMessage(e,t)); }
+  },4000), [api,t,revision]);
+  async function act(change: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try { await change(); }
+    catch (e) { setError(errorMessage(e,t)); }
+    finally { refresh(v=>v+1); setBusy(false); }
+  }
+  return <>
+    {loadError && <p role="alert">{loadError}</p>}
+    {error && <p role="alert" className="text-red-600">{error}</p>}
+    {!data ? !loadError && t("common.loading") : <>
+      <section className="rounded-2xl bg-brand-soft p-6">
+        <p className="text-sm font-semibold">{pick("Gross earnings · completed jobs","ចំណូលសរុប · ការងារបញ្ចប់")}</p>
+        <p className="text-3xl font-bold text-brand">{money(data.rideTotal+data.foodTotal)}</p>
+        <p className="mt-2 text-sm">GrabRide {money(data.rideTotal)} · GrabFood {money(data.foodTotal)}</p>
+      </section>
+      <h2 className="text-lg font-bold">{data.vehicleType} · {data.isAvailable ? pick("Available jobs","ការងារដែលអាចទទួលបាន") : pick("Current assignment","ការងារបច្ចុប្បន្ន")}</h2>
+      {!data.food.length && !data.rides.length && <p className="card p-5">{pick("No jobs right now. This list refreshes automatically.","មិនមានការងារឥឡូវនេះ។ បញ្ជីនេះធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ។")}</p>}
+      {data.rides.map(r => <article key={r.id} className="card space-y-3 p-5">
+        <p className="font-bold text-brand">GrabRide · {r.vehicleType} · {money(r.fare)}</p>
+        <p>{r.pickupLocation} → {r.destination}</p>
+        {data.rider?.rideId === r.id && <p>{data.rider.name} {data.rider.phone && <a className="text-brand underline" href={`tel:${data.rider.phone}`}>{data.rider.phone}</a>}</p>}
+        {r.status !== "Pending" && <MerchantRideNavigation ride={r} />}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed"))}>
+            {r.status === "Pending" ? pick("Accept ride","ទទួលការធ្វើដំណើរ") : r.status === "Accepted" ? pick("Start ride","ចាប់ផ្ដើមដំណើរ") : pick("Complete ride","បញ្ចប់ដំណើរ")}</button>
+          {r.status === "Accepted" && <button className="btn-outline" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,"Cancelled"))}>{t("rides.cancel")}</button>}
+        </div>
+      </article>)}
+      {data.food.map(o => <article key={o.id} className="card space-y-3 p-5">
+        <p className="font-bold text-brand">GrabFood · {o.merchant} · {money(o.deliveryFee)}</p>
+        <p>{o.pickup}{o.assigned && <> → {o.address} {o.phone && <a className="text-brand underline" href={`tel:${o.phone}`}>{o.phone}</a>}</>}</p>
+        {o.assigned && <p className="font-semibold">{o.cashDue > 0
+          ? pick("Collect cash", "ប្រមូលសាច់ប្រាក់") + " · " + formatPaid(o.cashDue, o.currency, o.exchangeRate)
+          : pick("No cash due", "មិនចាំបាច់ប្រមូលសាច់ប្រាក់")}</p>}
+        {o.issue && <p role="status">{pick("Awaiting return confirmation","រង់ចាំការបញ្ជាក់")} · {o.issue}</p>}
+        {o.assigned && !o.issue && <button type="button" className="btn-outline" disabled={busy} onClick={()=>{
+          const reason=window.prompt(pick("Why can't you deliver this order?", "ហេតុអ្វីមិនអាចដឹកបាន?"));
+          if (reason) void act(()=>api.post("driver-jobs/"+o.id+"/issue",{reason}));
+        }}>{o.status==="Accepted" ? pick("Release job","បោះបង់ការងារ") : pick("Report failed delivery","រាយការណ៍ការដឹកបរាជ័យ")}</button>}
+        {o.assigned && !o.issue && o.status === "OnTheWay" && <RideLocationSharing orderId={o.id} />}
+        <button className="btn-primary" disabled={busy || !!o.issue} onClick={() => act(() => api.foodJob(o.id,!o.assigned ? "claim" : o.status === "Accepted" ? "pickup" : "deliver"))}>
+          {!o.assigned ? pick("Accept delivery","ទទួលការដឹក") : o.status === "Accepted" ? pick("Confirm pickup","បញ្ជាក់ការទទួល") : pick("Mark delivered","បានដឹកជូន")}</button>
+      </article>)}
+    </>}
+    <div className="flex flex-wrap gap-3">
+      <Link className="btn-outline" href="/messages">{pick("Messages","សារ")}</Link>
+      <Link className="btn-outline" href="/earnings">{pick("Earnings & payouts","ចំណូល និងការទូទាត់")}</Link>
+    </div>
+    <Link href="/support" className="btn-outline">{t("help.title")}</Link>
+  </>;
+}

@@ -15,7 +15,7 @@ import { usePlatformSettings } from "@/lib/platform";
 import { PLACES, type Place } from "@/lib/places";
 import { toast } from "@/lib/toast";
 
-const limits = { Documents: 0.5, Small: 3, Medium: 10 };
+const limits = { Documents: 0.5, Small: 3, Medium: 10, Large: 50 };
 type Size = keyof typeof limits;
 
 function Contact({ index, user, point, onPoint }: {
@@ -45,6 +45,9 @@ function Contact({ index, user, point, onPoint }: {
       <input className="input mt-1" required name={`address${index}`} minLength={5} maxLength={300} placeholder={pick("House number, street and district", "លេខផ្ទះ ផ្លូវ និងខណ្ឌ")} />
     </label>
     {!sender && <>
+      <label className="label">{pick("Cash to collect · USD (optional, up to $200)", "ប្រាក់ត្រូវប្រមូល · ដុល្លារ (រហូតដល់ $200)")}
+        <input className="input mt-1" type="number" name={`cod${index}`} min="0" max="200" step="0.01" placeholder="0.00" />
+      </label>
       <label className="label">{t("express.description")}
         <input className="input mt-1" name={`description${index}`} minLength={3} maxLength={300} required />
       </label>
@@ -54,6 +57,7 @@ function Contact({ index, user, point, onPoint }: {
             <option value="Documents">{t("express.size.document")}</option>
             <option value="Small">{t("express.size.small")}</option>
             <option value="Medium">{t("express.size.medium")}</option>
+            <option value="Large">{pick("Large · rickshaw or car","ធំ · កង់បី ឬរថយន្ត")}</option>
           </select>
         </label>
         <label className="label">{t("express.weight")}
@@ -72,7 +76,10 @@ function Booking({ user }: { user: User }) {
   const now = useNow();
   const [points, setPoints] = useState<Place[]>([PLACES[0], PLACES[2]]);
   const [pin, setPin] = useState(1);
-  const [scheduled, setScheduled] = useState(false);
+  const [service,setService] = useState<ParcelRequest["serviceType"]>("Instant");
+  const [vehicle,setVehicle] = useState<NonNullable<ParcelRequest["vehicleType"]>>("Motorcycle");
+  const scheduled = service === "Scheduled";
+  const maxWeight = {Motorcycle:10,Rickshaw:30,Car:50}[vehicle];
   const [review, setReview] = useState<{ body: ParcelRequest; quote: ParcelQuote } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,14 +108,14 @@ function Booking({ user }: { user: User }) {
     const body: ParcelRequest = review?.body ?? {
       pickupName: field("name0"), pickupPhone: field("phone0"), pickupAddress: field("address0"),
       pickupLatitude: points[0].lat, pickupLongitude: points[0].lng,
-      serviceType: scheduled ? "Scheduled" : "Instant",
+      serviceType: service, vehicleType: vehicle, insuranceTier: field("insurance") as ParcelRequest["insuranceTier"],
       scheduledPickupAt: scheduled ? field("scheduled") + ":00+07:00" : null,
       prohibitedItemsAcknowledged: form.has("acknowledge"), requireDeliveryPin: true,
       stops: points.slice(1).map(({ lat, lng }, i): ParcelStop => ({
         latitude: lat, longitude: lng, address: field(`address${i + 1}`),
         recipientName: field(`name${i + 1}`), recipientPhone: field(`phone${i + 1}`),
         description: field(`description${i + 1}`), parcelSize: field(`size${i + 1}`) as Size,
-        weightKg: Number(field(`weight${i + 1}`)), codAmount: 0,
+        weightKg: Number(field(`weight${i + 1}`)), codAmount: Number(field(`cod${i + 1}`)),
       })),
     };
     if (!normalizePhoneNumber(body.pickupPhone) || body.pickupName.length < 2 ||
@@ -118,8 +125,8 @@ function Booking({ user }: { user: User }) {
     if (points.some((p, i) => i && p.lat === points[i - 1].lat && p.lng === points[i - 1].lng)) {
       setError(t("express.error.route")); return;
     }
-    if (body.stops.reduce((total, s) => total + s.weightKg, 0) > 10) {
-      setError(pick("The motorcycle can carry up to 10 kg in total.", "ម៉ូតូអាចដឹកសរុបបានរហូតដល់ ១០ គីឡូក្រាម។")); return;
+    if (body.stops.reduce((total, s) => total + s.weightKg, 0) > maxWeight) {
+      setError(pick("Total weight limit","កម្រិតទម្ងន់សរុប")+" · "+maxWeight+" kg"); return;
     }
     setBusy(true);
     try { setReview({ body, quote: await api.quoteParcel(body) }); }
@@ -139,7 +146,23 @@ function Booking({ user }: { user: User }) {
         }}>{pick("Remove last drop-off", "លុបទីតាំងចុងក្រោយ")}</button>}
       </div>
       <div className="card space-y-4 p-5">
-        <label className="flex gap-3 font-semibold"><input type="checkbox" checked={scheduled} onChange={e => setScheduled(e.target.checked)} />{pick("Schedule pickup", "កំណត់ពេលយកកញ្ចប់")}</label>
+        <label className="label">{pick("Delivery speed","ល្បឿនដឹកជញ្ជូន")}
+          <select className="input mt-1" value={service} onChange={e=>{ setService(e.target.value as ParcelRequest["serviceType"]); if(e.target.value==="SameDay") setVehicle("Motorcycle"); }}>
+            <option value="Instant">{pick("Instant","ភ្លាមៗ")}</option>
+            <option value="SameDay">{pick("Same day · Motorcycle","ក្នុងថ្ងៃ · ម៉ូតូ")}</option>
+            <option value="Scheduled">{pick("Schedule pickup","កំណត់ពេលយកកញ្ចប់")}</option>
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="label">{pick("Vehicle","យានយន្ត")}
+            <select className="input mt-1" disabled={service==="SameDay"} value={vehicle} onChange={e=>setVehicle(e.target.value as typeof vehicle)}>
+              <option value="Motorcycle">{pick("Motorcycle","ម៉ូតូ")}</option><option value="Rickshaw">{pick("Rickshaw","កង់បី")}</option><option value="Car">{pick("Car","រថយន្ត")}</option>
+            </select>
+          </label>
+          <label className="label">{pick("Insurance · demo","ធានារ៉ាប់រង · សាកល្បង")}
+            <select className="input mt-1" name="insurance"><option value="Basic">Basic</option><option value="Standard">Standard +$0.20</option><option value="Premium">Premium +$0.35</option></select>
+          </label>
+        </div>
         {scheduled && <label className="label">{pick("Phnom Penh time · 30 minutes to 7 days ahead", "ម៉ោងភ្នំពេញ · ពី ៣០ នាទី ដល់ ៧ ថ្ងៃខាងមុខ")}
           <input className="input mt-2" type="datetime-local" required name="scheduled" />
         </label>}
@@ -157,9 +180,11 @@ function Booking({ user }: { user: User }) {
       {!locked && <p className="text-sm text-muted">{pick("Choose a person above, then tap the map to adjust their pin.", "ជ្រើសរើសអ្នកផ្ញើ ឬអ្នកទទួល រួចចុចផែនទីដើម្បីកែទីតាំង។")}</p>}
       <RideMap key={pin} from={points[pin ? pin - 1 : 1]} to={points[pin]} label={t("express.mapLabel")}
         onDestinationChange={locked ? undefined : p => changePoint(pin, { ...p, name: "Map pin", km: "ទីតាំងលើផែនទី" })} />
-      <p className="text-xs text-muted">{pick("Motorcycle · Up to 10 kg total · Fare estimated by straight-line distance", "ម៉ូតូ · ទម្ងន់សរុបរហូតដល់ ១០ គក · តម្លៃតាមចម្ងាយត្រង់")}</p>
+      <p className="text-xs text-muted">{vehicle} · {maxWeight} kg · {pick("Straight-line estimate","តម្លៃតាមចម្ងាយត្រង់")}</p>
       {review && <div className="space-y-2 rounded-2xl bg-brand-soft p-4" role="status">
         <strong className="text-2xl text-brand">{money(review.quote.totalFare)}</strong>
+        <p className="text-sm">{review.body.vehicleType} · {review.body.insuranceTier} · {money(review.quote.insuranceFare ?? 0)}</p>
+        {!!review.quote.codAmount && <p className="text-sm">{pick("Cash to collect","ប្រាក់ត្រូវប្រមូល")} · {money(review.quote.codAmount)} · {pick("Fee","ថ្លៃសេវា")} {money(review.quote.codFee ?? 0)}</p>}
         <p className="text-sm">{review.quote.distanceKm.toFixed(2)} km · {review.quote.etaMinutes} {pick("minutes", "នាទី")}</p>
         <p className="break-words text-sm">{[review.body.pickupAddress, ...review.body.stops.map(s => s.address)].join(" → ")}</p>
         {expired && <p>{pick("Estimate expired. Check the fare again.", "តម្លៃបានផុតកំណត់។ សូមពិនិត្យម្ដងទៀត។")}</p>}

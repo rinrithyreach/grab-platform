@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ParcelDelivery } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/brand";
@@ -41,6 +41,29 @@ function Handoff({ parcel, stop, busy, run }: {
   </form>;
 }
 
+type FollowUp = {id:string;stopId:string;status:string;address:string;codAmount:number;codCollected:boolean;failureReason?:string};
+function CourierFollowUp() {
+  const {api}=useAuth();
+  const {pick}=useT();
+  const read=useCallback((signal:AbortSignal)=>api.read<FollowUp[]>("deliveries/courier/outstanding",signal),[api]);
+  const {data,notice,busy,act}=useParcelFeed(read);
+  return <>{notice}{data?.map(s=>{
+    function move(action:string,confirm:string) {
+      if(!window.confirm(confirm)) return;
+      void act(async()=>{await api.post(`deliveries/${s.id}/stops/${s.stopId}/${action}`);return s.stopId;},
+        old=>(old??[]).filter(row=>row.stopId!==s.stopId));
+    }
+    return <article key={s.stopId} className="card space-y-3 p-4">
+      <p className="font-semibold">{s.address} · #{s.id.slice(0,8)}</p>
+      <p>{s.failureReason} {s.codCollected && "COD · "+money(s.codAmount)}</p>
+      {s.status==="Failed"?<div className="flex flex-wrap gap-2">
+        <button className="btn-outline" disabled={busy} onClick={()=>move("retry",pick("Retry with a new recipient PIN?","សាកឡើងវិញដោយប្រើ PIN ថ្មី?"))}>{pick("Retry delivery","ព្យាយាមដឹកម្ដងទៀត")}</button>
+        <button className="btn-primary" disabled={busy} onClick={()=>move("return",pick("Is the parcel back with the sender and any collected cash returned?","បានប្រគល់កញ្ចប់ និងប្រាក់ត្រឡប់ហើយឬនៅ?"))}>{pick("Confirm return","បញ្ជាក់ការត្រឡប់")}</button>
+      </div>:<button className="btn-primary" disabled={busy} onClick={()=>move("cod/paid-out",pick("Has the sender received the collected cash?","អ្នកផ្ញើបានទទួលប្រាក់ហើយឬនៅ?"))}>{pick("Record cash payout","កត់ត្រាប្រាក់ប្រគល់ជូន")}</button>}
+    </article>;
+  })}</>;
+}
+
 export default function CourierPanel() {
   const { api } = useAuth();
   const { t, pick, dateLocale } = useT();
@@ -55,7 +78,8 @@ export default function CourierPanel() {
   }, (_, parcel) => ({ requests: [], activeDelivery: ["Delivered", "Failed"].includes(parcel.status) ? null : parcel }));
 
   return <section className="mt-6 space-y-4">
-    <h2 className="text-xl font-bold">{pick("Motorcycle deliveries", "ការដឹកកញ្ចប់តាមម៉ូតូ")}</h2>
+    <h2 className="text-xl font-bold">{pick("Parcel deliveries","ការដឹកកញ្ចប់")}</h2>
+    <CourierFollowUp />
     {!active && finished && <p className="rounded-xl bg-brand-soft p-4 font-semibold" role="status">{t(`express.status.${finished}`)}</p>}
     {data && !active && !data.requests.length && <p className="card p-8 text-center text-muted">{pick("No open requests. New deliveries will appear here.", "មិនមានសំណើទេ។ ការដឹកថ្មីនឹងបង្ហាញនៅទីនេះ។")}</p>}
     {active ? <article key={active.id} className="card mx-auto max-w-3xl space-y-5 p-5">
@@ -71,7 +95,7 @@ export default function CourierPanel() {
     </article> : <div className="grid gap-4 md:grid-cols-2">
       {data?.requests.map(r => <article className="card space-y-3 p-5" key={r.id}>
         <header className="flex justify-between gap-3 font-bold">
-          <span>{r.totalWeightKg} kg · {r.dropoffAddresses.length} {pick("drop-offs", "ទីតាំងប្រគល់")}</span>
+          <span>{r.vehicleType} · {r.totalWeightKg} kg · {r.dropoffAddresses.length} {pick("drop-offs", "ទីតាំងប្រគល់")}</span>
           <span className="text-brand">{money(r.totalFare)}</span>
         </header>
         {r.scheduledPickupAt && <p>{new Date(r.scheduledPickupAt).toLocaleString(dateLocale)}</p>}

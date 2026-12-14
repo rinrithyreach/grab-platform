@@ -1,10 +1,19 @@
 using Grab.Api.DTOs;
+using Grab.Api.Models;
 using Grab.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Grab.Api.Controllers;
+
+[ApiController, Authorize(Roles = "Customer,Merchant"), Route("api/order-history")]
+public class OrderHistoryController(OrderService orders) : ApiControllerBase
+{
+    [HttpGet]
+    public Task<object> History(CancellationToken ct, int page = 1, string? search = null, MerchantOrderStatus? status = null,
+        DateOnly? from = null, DateOnly? to = null) => orders.History(UserId, UserRole == Role.Merchant, page, search, status, from, to, ct);
+}
 
 /// <summary>Customer side of merchant product orders.</summary>
 [ApiController, Authorize(Roles = "Customer"), Route("api/orders")]

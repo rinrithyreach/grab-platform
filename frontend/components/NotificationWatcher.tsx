@@ -33,7 +33,7 @@ const MAX_SINGLE_ALERTS = 3;
 const MAX_WISHLIST_STORES = 10;
 
 type Seen = Record<string, string>;
-type Source = "orders" | "rides" | "merchantOrders" | "rideRequests";
+type Source = "orders" | "rides" | "merchantOrders" | "rideRequests" | "parcels" | "courier";
 
 function readSeen(key: string): Seen {
   try {
@@ -185,24 +185,46 @@ export default function NotificationWatcher() {
 
     async function check() {
       if (role === "Customer") {
-        const [orders, rides] = await Promise.all([
+        const [orders, rides, parcels] = await Promise.all([
           load("orders", () => api.myOrders(1, ctrl.signal)),
           load("rides", () => api.myRides(1, ctrl.signal)),
+          load("parcels", () => api.myParcels(1, ctrl.signal)),
         ]);
         if (ctrl.signal.aborted) return;
         const seen = readSeen(seenKey);
         if (orders) customerOrders(seen, orders);
         if (rides) customerRides(seen, rides);
+        if (parcels) {
+          const events = parcels.flatMap(p => [
+            { id: p.id, status: p.status, index: 0, parent: p },
+            ...p.stops.map((s,i) => ({ id: p.id + "-" + (i+1), status: s.status, index: i+1, parent: p })),
+          ]);
+          const previous = swap(seen, "parcels", Object.fromEntries(events.map(x => [x.id,x.status])));
+          for (const x of events) {
+            if (!previous.before[x.id] || previous.before[x.id] === x.status || x.status === "Pending") continue;
+            const { index, parent } = x;
+            if (index && parent.status === x.status && previous.before[parent.id] !== parent.status) continue;
+            alert({ id: `parcel:${x.id}:${x.status}`, kind: "order", title: `GrabExpress ${shortId(x.id)}${index ? " · " + index : ""}`,
+              body: t(`express.status.${x.status}` as MessageKey), href: "/deliveries" }, x.status === "Failed" ? "error" : "info");
+          }
+        }
         writeSeen(seenKey, seen);
       } else {
-        const [orders, inbox] = await Promise.all([
+        const [orders, inbox, courier] = await Promise.all([
           load("merchantOrders", () => api.merchantOrders(1, ctrl.signal)),
           load("rideRequests", () => api.merchantRideInbox(ctrl.signal)),
+          load("courier", () => api.courierInbox(ctrl.signal)),
         ]);
         if (ctrl.signal.aborted) return;
         const seen = readSeen(seenKey);
         if (orders) merchantOrders(seen, orders);
         if (inbox) rideRequests(seen, inbox);
+        if (courier) {
+          const previous = swap(seen, "courier", Object.fromEntries(courier.requests.map(x => [x.id,"1"])));
+          for (const x of courier.requests) if (previous.initialised && !previous.before[x.id])
+            alert({ id: "courier:" + x.id, kind: "merchant", title: "GrabExpress · " + shortId(x.id),
+              body: x.pickupAddress + " · " + money(x.totalFare), href: "/merchant" }, "info");
+        }
         writeSeen(seenKey, seen);
       }
     }

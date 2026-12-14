@@ -1,0 +1,99 @@
+# Grab platform walkthrough
+
+Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply both `PlatformOperations` and `FulfillmentAndGrowth`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
+
+For a demonstration, use separate browser profiles for the customer, merchant, driver and administrator. Start with merchant approval in step 5 and use the development payment mode in step 4.
+
+## 1. Find products and manage an account
+
+- Search from the home page for a product, business or category. Results include published partner listings, translated sample names and sample restaurants. A partner item links directly to its detail page.
+- Open **Orders** as a customer or the merchant order list. Search by part of an order ID, product, business or delivery address. Filter by status or an inclusive date range, then page through results. Dates use Phnom Penh time. The filters apply to SQL merchant orders.
+- Open `/security` to change a password or generate a one-time recovery code with the current password. Save the code privately. A new code replaces the previous one. The saved code expires after a year.
+- Choose **Forgot password** on the sign-in page or visit `/recover`. Enter the account phone number, code and a new password of 12–128 characters. A successful reset invalidates earlier sessions. Customers, merchants and drivers can use this flow.
+- If the code is lost, a super administrator can verify the owner separately and issue a 15-minute code in the admin user section. The reason is audited. Share the code privately with the verified account owner. This app sends no SMS or email. Administrator accounts retain their separate password flow.
+
+## 2. Reviews, schedules and fares
+
+Use the weekly schedule editor to set store hours in Phnom Penh time. A shift can end on the next day. The server checks availability at quote and checkout. Blank hours and older free-text descriptions leave ordering unrestricted. GrabRide merchant hours appear on the map.
+
+After delivery, the customer can review the merchant and each purchased item once. The storefront and product details show public feedback. After a completed ride, use **My rides** to review the assigned merchant or driver.
+
+New rides use straight-line distance and the selected vehicle. The server calculates and stores the USD fare. Existing bookings keep their recorded fare. These estimates exclude road routing, traffic and surge pricing.
+
+| Vehicle | Base | Per km |
+| --- | ---: | ---: |
+| Motorcycle | $0.75 | $0.35 |
+| Rickshaw | $1.25 | $0.55 |
+| Classic | $2.00 | $0.85 |
+
+## 3. Dispatch and tracking
+
+1. Use the admin driver section to onboard a separate customer account with no bookings, wallet balance or pending top-ups. Sign in again as that user to open `/driver`. The dashboard shows matching ride requests, food delivery requests and gross totals for completed work. Accepting a ride reveals the rider’s phone number until the assignment ends.
+2. Accept a GrabFood order as the restaurant and request a driver. The driver claims the job, confirms pickup, optionally shares location and marks it delivered. The delivery address and contact appear after assignment. Cash orders show the amount to collect.
+3. Keep the driver page open and grant browser location permission on HTTPS or localhost. The customer can follow the latest shared point in **Orders**. Ending the delivery clears the location.
+4. GrabExpress couriers receive in-app alerts for new requests. Customers receive updates on parcel and stop progress. The site polls while open. First load records the current state to avoid replaying old alerts.
+
+## 4. Partner wallet, refunds and invoices
+
+Open `/wallet` as a customer and use **Merchant orders**. This SQL wallet pays for GrabFood and GrabExpress partner orders in USD. The separate sample restaurant wallet is for the demo catalogue. Demo SQL credits and live SQL credits also have separate balances.
+
+In Development the default SQL wallet mode is `Demo`. Select a top-up, choose USD or KHR and use **Simulate payment**. A development QR cannot transfer funds. Choose **Wallet** at partner checkout. Cancellations and merchant rejections automatically return wallet payments. On a delivered wallet order, request a full refund with a reason. Approval credits the original wallet once. Cash, card and ride payment simulations have no bank refund flow.
+
+Open the order invoice and print it or select **Save as PDF** in the browser print dialog.
+
+### Optional Bakong setup
+
+Keep the following values in API user secrets or deployment secrets. The frontend needs no payment token.
+
+| API configuration | Purpose |
+| --- | --- |
+| `Bakong:Mode` | `Live` explicitly enables the live integration |
+| `Bakong:Account` | Recipient Bakong account ID |
+| `Bakong:Name` | Display name, up to 25 printable ASCII characters |
+| `Bakong:City` | City, up to 15 printable ASCII characters, defaults to `PHNOM PENH` |
+| `Bakong:Token` | Server-side API token |
+
+The server builds a five-minute individual dynamic KHQR and checks the [Bakong transaction API](https://sit-api-bakong.nbc.gov.kh/document) for the issued QR. It validates the recipient, amount, currency and transaction hash before crediting the ledger. Closing a live dialog leaves payment verification available through **Check payment**. The app polls while open and offers manual checks. The running API also checks pending top-ups in the background as described in step 9. Before using real funds, verify the account and settlement process with the provider. Automated tests use an SDK sample and simulated responses.
+
+## 5. Merchant approval, support and reporting
+
+- In the admin merchant section, review each application and record the approval or rejection reason. The merchant can refresh its status. Approval enables public listings and dispatch. An administrator can reconsider a declined application.
+- A signed-in user can open a ticket at `/support` and read the reply there. Use the admin support queue to reply and resolve it. Use the refund queue for wallet decisions. Viewing and managing queues require separate permissions.
+- Analytics covers 7, 30 or 90 days and exports CSV. Bookings group by creation date in Phnom Penh time. Completed value includes merchant orders, ride fares and parcel fees. Approved wallet refunds reduce the total for the original order day. This report measures booking value, including simulations, and does not reconcile bank settlements.
+
+## 6. Booking retries and dispatch problems
+
+- The web client sends a unique request ID on checkout, ride and parcel booking, guest checkout and top-up creation. For up to 24 hours, a retry with the same ID and input returns the previous receipt. A new, confirmed checkout creates a separate order. Keep API data protection keys available across restarts so the API can read protected receipts.
+- Pending ride requests expire after 15 minutes. The API checks periodically and blocks late acceptance. The customer sees **Expired** in the ride history.
+- Before food pickup, a driver can release the job and another driver can claim it. The merchant or an administrator can initiate reassignment in **Food orders**.
+- After pickup, a driver can report a failed delivery. The store or administrator confirms the return once the food is back. The store can request another driver or reject the order to restore the stock and refund a wallet payment. The driver is released when the return is confirmed.
+- In admin **Reviews**, moderate store, product and merchant ride feedback with a reason. Hidden reviews are omitted from public averages and comments.
+
+## 7. GrabExpress parcel options
+
+Use `/express/send`. Instant and scheduled deliveries support motorcycles, rickshaws and cars. Same-day uses a motorcycle. Limits are 10 kg, 30 kg and 50 kg respectively. A large parcel requires a rickshaw or car. The selected vehicle must match the approved courier's setting under **Store availability**. The existing courier vehicle defaults to motorcycle.
+
+Each recipient can owe up to $200 cash on delivery. The quote shows collection fees and simulated insurance. Cash owed to the sender is separate from the delivery fee. The courier records collection, verifies the recipient’s PIN and records a payout when the sender has received the cash. This is a record of an offline exchange. Insurance tiers are demo price options only.
+
+Failed stops stay visible on the courier dashboard. Retry with a new PIN or confirm the parcel and any collected cash were returned. The sender can see each stop’s result. A partially failed delivery retains its failed summary until all stops have been delivered.
+
+## 8. Catalogue, availability and scheduled food
+
+The listing editor supports a main image, up to five extra images and twelve named variants. The standard item and each variant have their own price and stock. A quantity change at checkout updates only the selected option. Use a product detail page to switch images, choose an option and add it to the cart.
+
+In **Store availability**, pause ordering until a Phnom Penh date and time, or clear the field and save to resume regular hours. The storefront shows availability. At GrabFood checkout, a signed-in customer can schedule delivery from 15 minutes to seven days ahead. The server checks opening hours and pauses for that time, reserves stock and charges the chosen payment at booking. Dispatch opens 30 minutes before the scheduled time.
+
+## 9. Commissions and payouts
+
+1. In admin **Payments**, a super administrator can set the commission on future completed wallet sales. It starts at **0%** until explicitly configured. The base is the discounted merchandise amount. Delivery fees are excluded.
+2. The store receives the merchandise amount less commission. The assigned driver receives the delivery fee. For self-delivery, the store receives that fee. Sales are recorded going forward. Cash, simulated card and ride payments create no wallet payout balance.
+3. Open `/earnings` as a merchant or driver to request a full balance payout. The super administrator can reject with a reason or record an already completed transfer with its reference. The app does not transfer money to a bank. Demo and live balances are separate.
+4. The finance view exports aggregate wallet sales, commissions, refunds and net partner earnings by date window. Refunds reverse the original allocations. After a payout this can leave a negative balance that offsets future earnings. A pending payout must still be covered before it can be marked paid.
+5. While the API runs, the maintenance worker checks for expired demo top-ups and pending live Bakong transactions roughly every 30 seconds. Provider failures remain pending for another check. The admin view lists pending verification items. Use the provider’s own records to reconcile any unresolved payment before taking action.
+
+## 10. Messages, alerts and rewards
+
+- Open `/messages` from Profile, the merchant dashboard or the driver dashboard. Messages are shared by signed-in participants in the active booking. Guest bookings have no chat. Open conversations refresh every two seconds while visible. Completed bookings close the conversation. The maintenance worker removes messages older than 30 days.
+- **Enable push** requests permission for that browser over HTTPS or localhost. Order, ride and parcel status updates, new merchant orders and chat notifications are queued by the API. The service worker opens the relevant page. The user can disable alerts in the same screen.
+- For stable push across restarts, supply a VAPID key pair and contact URI through API secrets `Push:PublicKey`, `Push:PrivateKey` and `Push:Subject`. Keep the private key on the API host. Development generates temporary keys when configuration is absent. Re-enable push after restarting a development server with temporary keys. Other environments require configuration. Actual delivery depends on browser and provider support.
+- Customers can open `/rewards` and share an invitation code privately. A new customer can enter one code before their first partner order. Both receive 25 points on the first qualifying delivery. Customers earn one point per whole USD of merchandise after discounts. At partner checkout, 100 points buy a $1 discount on eligible merchandise. Cancellation restores redeemed points. An approved full refund reverses the related points, including referral bonuses. A reversal can make the points balance negative if rewards have already been spent.

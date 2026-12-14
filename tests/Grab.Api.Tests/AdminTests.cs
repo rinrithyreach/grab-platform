@@ -143,14 +143,17 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var profile = await Read<DriverDto>(created);
         SignIn(driver, await Read<AuthResponse>(await driver.PostAsJsonAsync("/api/auth/login", new LoginRequest(candidate.User.PhoneNumber, f.Password))));
-        var ride = await Read<RideDto>(await customer.PostAsJsonAsync("/api/rides", Booking(), Json));
+        var motorcycle = await Read<RideDto>(await customer.PostAsJsonAsync("/api/rides", Booking(), Json));
+        Assert.Equal(HttpStatusCode.Forbidden, (await driver.PatchAsJsonAsync($"/api/rides/{motorcycle.Id}/status", new StatusRequest(RideStatus.Accepted), Json)).StatusCode);
+        var carBooking = Booking() with { VehicleType = RideVehicleType.Classic };
+        var ride = await Read<RideDto>(await customer.PostAsJsonAsync("/api/rides", carBooking, Json));
         Assert.Equal(HttpStatusCode.OK, (await driver.PatchAsJsonAsync($"/api/rides/{ride.Id}/status", new StatusRequest(RideStatus.Accepted), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/admin/drivers/{profile.Id}/actions", new AdminActionRequest("Available", "Invalid availability change"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PatchAsJsonAsync($"/api/admin/users/{candidate.User.Id}", new AdminUserRequest("Driver", Role.Driver, false, "Cannot strand active ride"), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/admin/rides/{ride.Id}/actions", new AdminActionRequest("Cancelled", "Customer support cancellation"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/admin/rides/{ride.Id}/actions", new AdminActionRequest("Cancelled", "Duplicate cancellation"))).StatusCode);
         Assert.Contains(await Read<List<DriverDto>>(await customer.GetAsync("/api/drivers/available")), d => d.Id == profile.Id && d.IsAvailable);
-        var completed = await Read<RideDto>(await customer.PostAsJsonAsync("/api/rides", Booking(), Json));
+        var completed = await Read<RideDto>(await customer.PostAsJsonAsync("/api/rides", carBooking, Json));
         foreach (var status in new[] { RideStatus.Accepted, RideStatus.InProgress, RideStatus.Completed })
             Assert.Equal(HttpStatusCode.OK, (await driver.PatchAsJsonAsync($"/api/rides/{completed.Id}/status", new StatusRequest(status), Json)).StatusCode);
         var review = await Read<ReviewDto>(await customer.PostAsJsonAsync("/api/reviews", new ReviewRequest(completed.Id, 4, "Moderation test")));

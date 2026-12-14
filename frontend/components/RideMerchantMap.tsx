@@ -12,7 +12,7 @@ export default function RideMerchantMap({ from, to, label, vehicleType, showMap 
   from: Place; to: Place; label: string; vehicleType?: RideVehicleType;
   /** Keep checking availability while the optional mobile map is closed. */
   showMap?: boolean;
-  onAvailabilityChange?: (areas: RideMerchantArea[] | null) => void;
+  onAvailabilityChange?: (areas: RideMerchantArea[] | null, driverTypes?: RideVehicleType[]) => void;
   onDestinationChange?: (point: Pick<Place, "lat" | "lng">) => void;
 }) {
   const { api } = useAuth();
@@ -40,10 +40,11 @@ export default function RideMerchantMap({ from, to, label, vehicleType, showMap 
           rows.push(...batch);
           if (batch.length < 100) break;
         }
+        const driverTypes = await api.driverVehicles?.(ctrl.signal).catch(() => []);
         if (!ctrl.signal.aborted) {
           setMerchants((previous) => JSON.stringify(previous) === JSON.stringify(rows) ? previous : rows);
           setPhase("ready");
-          onAvailabilityChange?.(rows);
+          onAvailabilityChange?.(rows,driverTypes);
         }
       } catch { if (!ctrl.signal.aborted) { setPhase("error"); onAvailabilityChange?.(null); } }
       finally { busy = false; }

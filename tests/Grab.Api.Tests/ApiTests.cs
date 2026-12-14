@@ -79,7 +79,7 @@ public partial class ApiTests
     private static async Task<AuthResponse> Driver(ApiFactory f, HttpClient admin, HttpClient driver)
     {
         var account = await Register(driver, f.Password);
-        var created = await admin.PostAsJsonAsync("/api/drivers", new DriverRequest(account.User.Id, "Car", Guid.NewGuid().ToString("N")[..10]));
+        var created = await admin.PostAsJsonAsync("/api/drivers", new DriverRequest(account.User.Id, "Motorcycle", Guid.NewGuid().ToString("N")[..10]));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var login = await driver.PostAsJsonAsync("/api/auth/login", new LoginRequest(account.User.PhoneNumber, f.Password));
         var auth = await Read<AuthResponse>(login);
