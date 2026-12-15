@@ -26,7 +26,7 @@ public class CommerceService(GrabDbContext db) : ICommerceService
     public async Task<List<PaymentDto>> Payments(Guid userId, int page, CancellationToken ct)
     {
         var rows = await (from p in db.Payments.AsNoTracking() join r in db.Rides on p.RideId equals r.Id
-            where r.CustomerId == userId orderby p.CreatedAt descending select p).Skip((page - 1) * 50).Take(50).ToListAsync(ct);
+            where r.CustomerId == userId orderby p.CreatedAt descending, p.Id select p).Skip((page - 1) * 50).Take(50).ToListAsync(ct);
         return rows.Select(x => x.Dto()).ToList();
     }
     public async Task<ReviewDto> Review(Guid userId, ReviewRequest r, CancellationToken ct)

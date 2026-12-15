@@ -18,7 +18,7 @@ export const MAX_PARTNER_LINES = 30;
 export interface PartnerLine { listingId: string; title: string; price: number; imageUrl: string; qty: number; stock?: number | null }
 export interface PartnerCart { merchantId: string | null; merchantName: string; lines: PartnerLine[] }
 /** The fields of a storefront listing the cart needs. */
-export interface PartnerOffer { choices?: { id:string; name:string; price:number; stock:number }[]; id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
+export interface PartnerOffer { addOns?: { id: string; name: string; price: number; group?: string | null }[]; choices?: { id:string; name:string; price:number; stock:number }[]; id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
 
 const EMPTY: PartnerCart = { merchantId: null, merchantName: "", lines: [] };
 const validLine = (l: PartnerLine) => !!l && typeof l.listingId === "string" && typeof l.title === "string"
@@ -43,13 +43,25 @@ export function partnerTotals(cart: PartnerCart) {
   return { count, subtotal, deliveryFee, total: round(subtotal + deliveryFee) };
 }
 
+/** Preserve the existing listing:variant keys. Only customized lines have a + suffix. */
+export function partnerOrderItem(line: PartnerLine) {
+  const [product, ...addOnIds] = line.listingId.split("+");
+  const [listingId, choiceId] = product.split(":");
+  return { listingId, quantity: line.qty, ...(choiceId && { choiceId }), ...(addOnIds.length && { addOnIds }) };
+}
+
+function reserved(cart: PartnerCart, key: string) {
+  const product = key.split("+")[0];
+  return cart.lines.reduce((total, line) => total + (line.listingId.split("+")[0] === product ? line.qty : 0), 0);
+}
+
 /** Adds without asking. Starts a new cart if the item is from another merchant. Returns false when a limit is reached. */
 export function putPartnerItem(offer: PartnerOffer, qty = 1) {
   if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isFinite(offer.price) || !(offer.price > 0)) return false;
   const current = store.get();
   const cart = current.merchantId === offer.merchant.id ? current : EMPTY;
   const existing = cart.lines.find((l) => l.listingId === offer.id);
-  if ((existing?.qty ?? 0) + qty > Math.min(offer.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY) || (!existing && cart.lines.length >= MAX_PARTNER_LINES)) return false;
+  if (reserved(cart, offer.id) + qty > Math.min(offer.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY) || (!existing && cart.lines.length >= MAX_PARTNER_LINES)) return false;
   const line = { listingId: offer.id, title: offer.title, price: offer.price, imageUrl: offer.imageUrl, stock: offer.stock };
   const lines = existing
     ? cart.lines.map((l) => (l.listingId === offer.id ? { ...l, ...line, qty: l.qty + qty } : l))
@@ -63,7 +75,7 @@ export function setPartnerQty(listingId: string, qty: number) {
   if (!Number.isSafeInteger(qty) || qty < 0 || qty > MAX_PARTNER_QTY) return;
   const cart = store.get();
   const current = cart.lines.find(l => l.listingId === listingId);
-  if (current && qty > current.qty && qty > (current.stock ?? MAX_PARTNER_QTY)) return;
+  if (current && qty > current.qty && reserved(cart, listingId) + qty - current.qty > Math.min(current.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY)) return;
   const lines = cart.lines.map((l) => (l.listingId === listingId ? { ...l, qty } : l)).filter((l) => l.qty > 0);
   store.set(lines.length ? { ...cart, lines } : EMPTY);
 }
@@ -90,8 +102,15 @@ export function refreshPartnerCart(merchantId: string, merchantName: string, lis
     byId.set(id,{...item, id, title:item.title+" · "+option.name, price:option.price, stock:option.stock});
   }
   const lines = cart.lines.flatMap((l) => {
-    const live = byId.get(l.listingId);
-    return live && live.stock !== 0 ? [{ ...l, title: live.title, price: live.price, imageUrl: live.imageUrl, stock: live.stock }] : [];
+    const [sku, ...ids] = l.listingId.split("+");
+    const live = byId.get(sku);
+    if (!live || live.stock === 0) return [];
+    const extras = (live.addOns ?? []).filter(a => ids.includes(a.id));
+    const groups = extras.flatMap(a => a.group ? [a.group.toLowerCase()] : []);
+    if (extras.length !== ids.length || new Set(groups).size !== groups.length) return [];
+    const title = live.title + (extras.length ? " · " + extras.map(a => a.name).join(", ") : "");
+    const price = round(extras.reduce((sum, a) => sum + a.price, live.price));
+    return [{ ...l, title, price, imageUrl: live.imageUrl, stock: live.stock }];
   });
   const removed = cart.lines.length - lines.length;
   const next = lines.length ? { merchantId, merchantName, lines } : EMPTY;

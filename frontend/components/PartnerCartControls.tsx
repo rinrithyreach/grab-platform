@@ -24,7 +24,7 @@ export function PartnerProductPurchase({ offer: product, buyNow = false }: { off
   const { t, lang, pick } = useT();
   const router = useRouter();
   const cart = usePartnerCart(); const [quantity, setQuantity] = useState(1);
-  const inCart = cart.merchantId === offer.merchant.id ? cart.lines.find(l => l.listingId === offer.id)?.qty ?? 0 : 0;
+  const inCart = cart.merchantId === offer.merchant.id ? cart.lines.reduce((n, l) => n + (l.listingId.split("+")[0] === offer.id.split("+")[0] ? l.qty : 0), 0) : 0;
   const remaining = Math.max(0, Math.min(MAX_PARTNER_QTY, offer.stock ?? MAX_PARTNER_QTY) - inCart);
   const qty = Math.min(quantity, Math.max(1, remaining));
   const title = merchantProductTitle(offer.title, lang, offer.merchant.service);

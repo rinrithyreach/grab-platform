@@ -80,7 +80,7 @@ test("product details show the published listing and reject a missing listing", 
     export const useAuth = () => ({ api });`);
   const controls = data(`import { createElement } from "${react}";
     export const PartnerAddButton = () => createElement("button", null, "Add to cart");
-    export const PartnerProductPurchase = () => createElement("button", null, "Add to cart");
+    export const PartnerProductPurchase = ({offer}) => createElement("button", { "data-sku": offer.cartKey, "data-price": offer.price }, "Add to cart");
     export const PartnerStickyBuyBar = () => null;
     export const PartnerCartBar = () => null;`);
   // The GrabExpress layout, with its data and cart dependencies replaced by stand-ins.
@@ -109,6 +109,20 @@ test("product details show the published listing and reject a missing listing", 
   assert.equal(container.querySelector("img").getAttribute("src"), offer.imageUrl);
   assert.ok([...container.querySelectorAll("button")].some((b) => b.textContent === "Add to cart"), "The product can be added to the cart");
   t.after(() => { delete globalThis.__liveListings; });
+  globalThis.__liveListings = [{ ...offer, addOns: [
+    {id:"cable",name:"Cable",price:2}, {id:"a",name:"Black",group:"Finish",price:0},
+    {id:"b",name:"Silver",group:"finish",price:1.5}
+  ] }];
+  await act(async () => window.dispatchEvent(new window.Event("grab:changed")));
+  const select = async label => act(async () => [...container.querySelectorAll("fieldset button")]
+    .find(b => b.textContent.includes(label)).click());
+  await select("Cable");
+  await select("Black");
+  await select("Silver");
+  assert.equal(container.querySelector("[data-sku]").dataset.sku, "product-1+b+cable");
+  assert.equal(container.querySelector("[data-sku]").dataset.price, "118.5");
+  await select("Cable");
+  assert.equal(container.querySelector("[data-sku]").dataset.sku, "product-1+b");
   globalThis.__liveListings = [{ ...offer, title: "Updated on another computer" }];
   await act(async () => window.dispatchEvent(new window.Event("focus")));
   assert.equal(container.querySelector("h1").textContent, "Updated on another computer");

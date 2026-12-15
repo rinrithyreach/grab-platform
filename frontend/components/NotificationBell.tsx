@@ -5,9 +5,10 @@
  * (orders, rides, wallet, account) with "mark all as read" and "clear all".
  */
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useNow } from "@/lib/clock";
 import { confirmDialog } from "@/lib/dialog";
+import { useHeaderMenu } from "@/lib/header-menu";
 import { useT } from "@/lib/i18n";
 import {
   clearNotifications, markAllNotificationsRead, markNotificationRead, removeNotification, setNotifyPref,
@@ -32,7 +33,7 @@ export default function NotificationBell() {
   const unread = useUnreadCount();
   const prefs = useNotifyPrefs();
   const now = useNow();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useHeaderMenu();
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -49,7 +50,7 @@ export default function NotificationBell() {
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("pointerdown", onPointer); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, setOpen]);
 
   const ago = (time: number) => {
     // The shared clock reads 0 until it starts; treat that as "just now".
@@ -74,7 +75,7 @@ export default function NotificationBell() {
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         className={`relative grid h-10 w-10 place-items-center rounded-full hover:bg-brand-soft ${open ? "bg-brand-soft text-brand" : ""}`}
       >
         <Icon name="bell" className={unread ? "bell-ring" : ""} />

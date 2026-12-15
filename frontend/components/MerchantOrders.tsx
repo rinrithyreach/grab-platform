@@ -100,7 +100,7 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
                 </div>
                 <dl className="mt-3 space-y-1 text-sm">
                   {o.items.map((i) => (
-                    <div key={i.choiceId ?? i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {i.title}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
+                    <div key={(i.choiceId ?? i.listingId) + (i.addOns ?? []).map(a => a.id).join("+")} className="flex justify-between gap-4"><dt>{i.quantity} × {i.title}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
                   ))}
                   {!!o.discount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: "" })}</dt><dd>−{money(o.discount)}</dd></div>}
                   {!!o.codeDiscount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: o.promoCode ?? "" })}</dt><dd>−{money(o.codeDiscount)}</dd></div>}

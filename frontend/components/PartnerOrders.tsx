@@ -45,7 +45,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
   async function orderAgain(order: MerchantOrder) {
     const ask = askReplaceCart(t);
     for (const [index, item] of order.items.entries()) {
-      const offer = { id: item.choiceId ? item.listingId+":"+item.choiceId : item.listingId, title: item.title, price: item.unitPrice, imageUrl: "", merchant: { id: order.merchantId, businessName: order.merchantName } };
+      const offer = { id: (item.choiceId ? item.listingId+":"+item.choiceId : item.listingId) + (item.addOns ?? []).map(a => "+" + a.id).sort().join(""), title: item.title, price: item.unitPrice, imageUrl: "", merchant: { id: order.merchantId, businessName: order.merchantName } };
       const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, item.quantity), ask);
       if (result === "declined" && index === 0) return;
       if (result === "limit") { toast(t("partner.limit"), "error"); break; }
@@ -93,7 +93,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
               <FoodProgress order={o} />
               <dl className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
                 {o.items.map((i) => (
-                  <div key={i.choiceId ?? i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title, lang, o.service)}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
+                  <div key={(i.choiceId ?? i.listingId) + (i.addOns ?? []).map(a => a.id).join("+")} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title, lang, o.service)}</dt><dd className="shrink-0">{money(i.lineTotal)}</dd></div>
                 ))}
                 {!!o.discount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: "" })}</dt><dd>−{money(o.discount)}</dd></div>}
                 {!!o.codeDiscount && <div className="flex justify-between gap-4 text-brand"><dt>{t("cart.promo", { promo: o.promoCode ?? "" })}</dt><dd>−{money(o.codeDiscount)}</dd></div>}

@@ -6,7 +6,7 @@ namespace Grab.Api.DTOs;
 
 public record OrderItemRequest(
     [property: JsonRequired] Guid ListingId,
-    [property: JsonRequired] [Range(1, OrderLimits.MaxQuantity)] int Quantity, Guid? ChoiceId = null);
+    [property: JsonRequired] [Range(1, OrderLimits.MaxQuantity)] int Quantity, Guid? ChoiceId = null, [MaxLength(12)] List<Guid>? AddOnIds = null);
 
 public record PlaceOrderRequest(
     [property: JsonRequired] Guid MerchantId,
@@ -29,7 +29,7 @@ public record GuestOrderRequest([Required] PlaceOrderRequest Order,
 
 public record GuestOrderResponse(MerchantOrderDto Order, string AccessToken);
 
-public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null);
+public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null, List<ProductAddOn>? AddOns = null);
 
 /// <summary>Contact details are available to the owner of the receipt and the fulfilling merchant.</summary>
 public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, MerchantServiceKind Service,
@@ -48,6 +48,7 @@ public static class OrderLimits
 {
     public const int MaxLines = 30;
     public const int MaxQuantity = 50;
+    public const int MaxReceiptTitle = 120;
     /// <summary>Default for partner stores without a configured pickup point.</summary>
     public const decimal DeliveryFee = 1.50m;
 }

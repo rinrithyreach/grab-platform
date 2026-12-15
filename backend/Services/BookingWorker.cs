@@ -25,22 +25,35 @@ public sealed class PushKeys
 
 public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILogger<BookingWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    private readonly PendingPaymentChecks payments = new();
+
+    // Each job has its own scope and timer. A slow provider cannot delay expiry,
+    // lock up notification delivery or cause concurrent use of a DbContext.
+    protected override Task ExecuteAsync(CancellationToken ct) => Task.WhenAll(
+        Repeat("booking expiry", 30, async (db, services) =>
+        {
+            services.GetRequiredService<DriverMatching>().Expire();
+            var live = services.GetRequiredService<LiveUpdates>();
+            live.Observe(db);
+            await Sweep(db, services.GetRequiredService<WalletService>(), ct);
+            await live.Publish(db);
+        }, ct),
+        Repeat("payment verification", 30, (db, services) => payments.CheckBatch(db, services.GetRequiredService<WalletService>(), ct), ct),
+        Repeat("notifications", 10, (db, _) => Send(db, ct), ct));
+
+    private async Task Repeat(string job, int seconds, Func<GrabDbContext, IServiceProvider, Task> run, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
-        int ticks = 0;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
         while (await timer.WaitForNextTickAsync(ct))
         {
             try
             {
                 using var scope = scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<GrabDbContext>();
-                if (ticks++ % 3 == 0) await Sweep(db,scope.ServiceProvider.GetRequiredService<WalletService>(),ct);
-                await Send(db,ct);
+                await run(scope.ServiceProvider.GetRequiredService<GrabDbContext>(), scope.ServiceProvider);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
-                logger.LogWarning("Booking maintenance will retry after {Failure}.",e.GetType().Name);
+                logger.LogWarning("The {Job} job will retry after {Failure}.", job, e.GetType().Name);
             }
         }
     }
@@ -61,24 +74,13 @@ public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILog
         await OrderService.ExpireUnanswered(db, wallet, now, ct);
         await db.WalletTopUps.Where(t => t.Demo && t.Status == "pending" && t.ExpiresAt <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status,"expired"),ct);
-        if (wallet.Demo) return;
-        var batch = await db.WalletTopUps.AsNoTracking().Where(t => !t.Demo && t.Status == "pending")
-            .OrderBy(t => t.CreatedAt).Select(t => new { t.UserId,t.Id }).Take(25).ToListAsync(ct);
-        foreach (var top in batch)
-        {
-            try { await wallet.Check(top.UserId,top.Id,false,false,ct); }
-            catch (Exception e) when (e is Middleware.ApiException or DbUpdateException)
-            {
-                // Do not expire an unverified transfer during a network or provider failure.
-                db.ChangeTracker.Clear();
-            }
-        }
     }
 
     private async Task Send(GrabDbContext db,CancellationToken ct)
     {
         if (keys.Details == null) return;
-        var notices = await db.PushNotices.OrderBy(p => p.Id).Take(50).ToListAsync(ct);
+        var notices = await db.PushNotices.Where(p => p.Attempts < 4 && p.CreatedAt >= DateTimeOffset.UtcNow.AddDays(-1))
+            .OrderBy(p => p.Attempts).ThenBy(p => p.Id).Take(50).ToListAsync(ct);
         if (notices.Count == 0) return;
         using var client = new WebPushClient();
         foreach (var n in notices)

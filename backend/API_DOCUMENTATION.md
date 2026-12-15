@@ -319,6 +319,23 @@ Quotes check available quantities. Checkout reserves tracked units in the same d
 
 The sales endpoint returns `days` (date, orders, netSales), `products` (listingId, title, units, grossSales), and `discounts` in USD. Dates use delivery time in Phnom Penh, including today. Net sales exclude delivery fees and subtract discounts. Product totals use order-time prices before discounts. Only delivered shop orders count.
 
+### Restock forecast
+
+`GET /api/merchants/inventory` includes a `forecast` array. Each row contains `id` (listing), nullable `choice`, `title`, nullable `variant`, `stock`, `sold`, `nextWeek`, nullable `daysLeft` and `restock`. The window covers 30 days of completed sales excluding approved refunds. The suggested quantity is seven days of demand rounded up plus the low-stock threshold minus current stock, floored at zero.
+
+## Group orders
+
+These customer-only endpoints use the `FoodGroups` migration. All writes return the group ID. Refresh the view after each change, including an HTTP 409 conflict. SignalR sends a generic change event to participants.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/api/food-groups` | Up to 50 recent active and placed groups belonging to the customer |
+| POST | `/api/food-groups` | Send `merchantId`, `name`, `address` and, for distance pricing, `latitude` and `longitude` |
+| GET | `/api/food-groups/{id}` | Invitation preview or member view with cart, payment shares and tracking |
+| POST | `/api/food-groups/{id}` | Send an `action` and current `revision` |
+
+Use `join` with a display `name`. Use `items` with the caller's entire `items` array in the ordinary checkout format and the caller's `cartVersion`. Edits from different participants can proceed together. Members can `leave` while open. The host can `remove` a participant by `memberId`, `lock` to request payment approvals, or `cancel` before placement. Any member can `reopen` to revoke all approvals or `approve` their own locked share. Final approval rechecks availability, line prices, fees, discounts and wallet balances before committing the order. Use the existing host order endpoints for post-placement actions.
+
 ## Merchant product orders
 
 Customers order published GrabFood/GrabExpress listings from one merchant per order. The server re-reads every listing at checkout: the browser sends only listing IDs and quantities, never prices. Title and unit price are copied onto each order line, so later listing edits do not change past orders. `Cash` and `Card` are simulated. Signed-in customers can also pay in USD with `Wallet`. The default delivery fee is $1.50. GrabFood stores with a pickup point use the distance tariff described below.

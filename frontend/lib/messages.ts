@@ -85,6 +85,8 @@ export const en = {
 
   // Food / Mart / stores
   "food.title": "Food delivery",
+  "food.groups": "Group orders",
+  "food.startGroup": "Start a group order",
   "food.subtitle": "Hungry? Your favourite local spots, delivered.",
   "mart.title": "Mart",
   "mart.subtitle": "Groceries and household essentials at your door.",
@@ -576,6 +578,8 @@ export const km: Record<MessageKey, string> = {
   "home.step3Text": "តាមដានផ្ទាល់រហូតដល់មកដល់។",
 
   "food.title": "ដឹកជញ្ជូនអាហារ",
+  "food.groups": "ការបញ្ជាទិញជាក្រុម",
+  "food.startGroup": "ចាប់ផ្ដើមបញ្ជាទិញជាក្រុម",
   "food.subtitle": "ឃ្លានមែនទេ? ហាងដែលអ្នកចូលចិត្ត ដឹកជូនដល់ដៃ។",
   "mart.title": "ផ្សារទំនើប",
   "mart.subtitle": "ទំនិញប្រចាំថ្ងៃ និងរបស់ប្រើប្រាស់ក្នុងផ្ទះ ដឹកដល់មាត់ទ្វារ។",

@@ -13,6 +13,7 @@
     "check:shared-api": "node --env-file-if-exists=.env.local scripts/check-shared-api.mjs"
   },
   "dependencies": {
+    "@microsoft/signalr": "^10.0.11",
     "leaflet": "^1.9.4",
     "next": "16.4.6",
     "qrcode": "^1.5.4",

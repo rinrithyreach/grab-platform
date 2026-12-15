@@ -74,8 +74,10 @@ public partial class ApiTests
         Assert.Equal(30m,(await Success(buyer.GetAsync("/api/wallet"))).GetProperty("balance").GetDecimal());
     }
 
-    [Fact]
-    public async Task Dispatch_failure_and_reassignment_change_chat_participants_and_release_stock_on_return()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatch_reassignment_changes_chat_and_allows_rejection_or_redelivery_after_return(bool redeliver)
     {
         await using var f = new ApiFactory(); await f.InitializeDatabase();
         using var buyer=f.CreateClient(); using var seller=f.CreateClient(); using var first=f.CreateClient();
@@ -106,8 +108,17 @@ public partial class ApiTests
         Assert.Equal(HttpStatusCode.Forbidden,(await second.PostAsJsonAsync(job+"issue",new {reason="Return",returned=true})).StatusCode);
         Assert.Equal(1,(await Success(admin.GetAsync("/api/admin/dispatch"))).GetArrayLength());
         await Success(seller.PostAsJsonAsync(job+"issue",new {reason="Goods received",returned=true}));
-        await Success(seller.PostAsJsonAsync(path,new {status="Rejected"}));
-        Assert.Equal(20m,(await Success(buyer.GetAsync("/api/wallet"))).GetProperty("balance").GetDecimal());
+        if (redeliver)
+        {
+            var resumed = await Read<MerchantOrderDto>(await seller.PostAsJsonAsync(path, new { status = "OnTheWay" }));
+            Assert.Null(resumed.DeliveryIssue);
+            await Success(seller.PostAsJsonAsync(path, new { status = "Delivered", order.DeliveryPin }));
+        }
+        else
+        {
+            await Success(seller.PostAsJsonAsync(path,new {status="Rejected"}));
+            Assert.Equal(20m,(await Success(buyer.GetAsync("/api/wallet"))).GetProperty("balance").GetDecimal());
+        }
         Assert.Equal(HttpStatusCode.NotFound,(await buyer.GetAsync(chat)).StatusCode);
         Assert.True((await Success(second.GetAsync("/api/driver-jobs"))).GetProperty("isAvailable").GetBoolean());
     }
@@ -150,6 +161,8 @@ public partial class ApiTests
         await Success(buyer.PostAsJsonAsync($"/api/orders/{order.Id}/refund",new {reason="Returned item"}));
         await Success(admin.PostAsJsonAsync($"/api/admin/operations/refunds/{order.Id}",new {action="Approved",reason="Verified return"}));
         Assert.Equal(-91.50m,await Earnings());
+        var overview = await Success(admin.GetAsync("/api/admin/overview"));
+        Assert.Equal(0m, overview.GetProperty("completedOrderValue").GetDecimal());
         Assert.Equal(0,await Points(friend));Assert.Equal(0,await Points(buyer));
     }
 

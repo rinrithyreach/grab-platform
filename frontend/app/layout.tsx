@@ -6,6 +6,7 @@ import { AuthProvider } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 import SettingsScript from "@/components/SettingsScript";
 import Navbar from "@/components/Navbar";
+import LiveUpdates from "@/components/LiveUpdates";
 import AccountSync from "@/components/AccountSync";
 import PromotionsSync from "@/components/PromotionsSync";
 import CategoriesSync from "@/components/CategoriesSync";
@@ -80,6 +81,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Suspense fallback={null}><LocalizedTitle /></Suspense>
           <SkipLink />
           <Suspense fallback={<div className="h-16 border-b border-border bg-surface" aria-busy="true" />}><Navbar /></Suspense>
+          <LiveUpdates />
           <AccountSync />
           <PromotionsSync />
           <CategoriesSync />

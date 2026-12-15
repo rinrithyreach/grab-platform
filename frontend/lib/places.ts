@@ -19,3 +19,23 @@ export function distanceKm(a: Place, b: Place) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 6371.0088 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+/** Fixed pickup, open-ended trip. At most five drops means only 120 possible orders. */
+export function optimalStops(points: Place[]) {
+  if (points.length < 2 || points.length > 6) throw new RangeError("Choose one to five drop-offs.");
+  const matrix = points.map(a => points.map(b => distanceKm(a, b)));
+  const original = points.map((_, i) => i);
+  const before = original.slice(1).reduce((km, i) => km + matrix[i - 1][i], 0);
+  let best = Infinity;
+  let order = original;
+  function visit(path: number[], left: number[], km: number) {
+    if (km >= best - 1e-9) return;
+    if (!left.length) { best = km; order = path; return; }
+    for (const next of left) {
+      const leg = matrix[path[path.length - 1]][next];
+      if (leg > 0) visit([...path, next], left.filter(i => i !== next), km + leg);
+    }
+  }
+  visit([0], original.slice(1), 0);
+  return { before, best, order, changed: order.some((value, i) => value !== i) };
+}

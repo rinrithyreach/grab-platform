@@ -1,6 +1,6 @@
 # Grab platform walkthrough
 
-Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `FoodHandoffAndScheduledRides`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
+Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `FoodGroups`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
 
 For a demonstration, use separate browser profiles for the customer, merchant, driver and administrator. Start with merchant approval in step 5 and use the development payment mode in step 4.
 
@@ -89,11 +89,11 @@ In **Store availability**, pause ordering until a Phnom Penh date and time, or c
 2. The store receives the merchandise amount less commission. The assigned driver receives the delivery fee. For self-delivery, the store receives that fee. Sales are recorded going forward. Cash, simulated card and ride payments create no wallet payout balance.
 3. Open `/earnings` as a merchant or driver to request a full balance payout. The super administrator can reject with a reason or record an already completed transfer with its reference. The app does not transfer money to a bank. Demo and live balances are separate.
 4. The finance view exports aggregate wallet sales, commissions, refunds and net partner earnings by date window. Refunds reverse the original allocations. After a payout this can leave a negative balance that offsets future earnings. A pending payout must still be covered before it can be marked paid.
-5. While the API runs, the maintenance worker checks for expired demo top-ups and pending live Bakong transactions roughly every 30 seconds. Provider failures remain pending for another check. The admin view lists pending verification items. Use the provider’s own records to reconcile any unresolved payment before taking action.
+5. The API checks for expired bookings and demo top-ups every 30 seconds. A separate job checks up to 25 pending live Bakong transactions per batch, starting roughly every 30 seconds or when the previous batch finishes. If the provider is unavailable, the job leaves those payments pending and continues through the queue before retrying them. The admin view lists pending verification items. Use the provider’s own records to reconcile any unresolved payment before taking action.
 
 ## 10. Messages, alerts and rewards
 
-- Open `/messages` from Profile, the merchant dashboard or the driver dashboard. Messages are shared by signed-in participants in the active booking. Guest bookings have no chat. Open conversations refresh every two seconds while visible. Completed bookings close the conversation. The maintenance worker removes messages older than 30 days.
+- Open `/messages` from Profile, the merchant dashboard or the driver dashboard. Messages are shared by signed-in participants in the active booking. Guest bookings have no chat. SignalR refreshes open conversations when new messages arrive. A two-second timer also checks visible conversations. Completed bookings close the conversation. The maintenance worker removes messages older than 30 days.
 - **Enable push** requests permission for that browser over HTTPS or localhost. Order, ride and parcel status updates, new merchant orders and chat notifications are queued by the API. The service worker opens the relevant page. The user can disable alerts in the same screen.
 - For stable push across restarts, supply a VAPID key pair and contact URI through API secrets `Push:PublicKey`, `Push:PrivateKey` and `Push:Subject`. Keep the private key on the API host. Development generates temporary keys when configuration is absent. Re-enable push after restarting a development server with temporary keys. Other environments require configuration. Actual delivery depends on browser and provider support.
 - Customers can open `/rewards` and share an invitation code privately. A new customer can enter one code before their first partner order. Both receive 25 points on the first qualifying delivery. Customers earn one point per whole USD of merchandise after discounts. At partner checkout, 100 points buy a $1 discount on eligible merchandise. Cancellation restores redeemed points. An approved full refund reverses the related points, including referral bonuses. A reversal can make the points balance negative if rewards have already been spent.
@@ -115,3 +115,59 @@ An assigned courier can attach a JPG, PNG or WebP up to 2 MB when confirming pic
 ### GrabRide
 
 On **Ride**, choose a pickup time 30 minutes to seven days ahead in Phnom Penh time. Guests and signed-in customers can schedule. Leave the field empty for immediate pickup. Driver matching opens 15 minutes before pickup. Drivers and ride merchants can accept during that window and start at the scheduled time. Pending requests expire 15 minutes after pickup. A booking does not guarantee a driver.
+
+## 12. Advanced shopping and dispatch
+
+Use separate browser sessions for the customer, merchant and driver. The features below use products published by approved merchants. Run `npm ci` in `frontend` to install the SignalR client.
+
+### Customize a product
+
+1. Open **Merchant → Listings** and edit an item. Under **Optional add-ons**, add up to 12 options. Prices are in USD and can be zero.
+2. For example, give “Less sugar” and “No sugar” the group “Sugar”. Leave the group blank for “Extra pearls”. Save the listing.
+3. As a customer, open the product details. Choose one sugar level and add pearls. Change the sugar level and add another serving. The cart keeps these as separate lines. Both use the same stock for the selected size.
+4. The API verifies each selection, recalculates the price and saves the chosen names and prices on the receipt. Reordering checks the current menu. If a saved choice disappears, the cart removes that line and alerts the customer.
+
+### Follow stock changes
+
+Set a low-stock threshold in the listing editor. The default is five units. A threshold of zero alerts only when sold out. The same threshold applies separately to the standard product and every variant.
+
+Open **Listings → Stock history** to see the last 50 changes and the number of units restocked over 30 days. The history starts when the migration is applied. Checkout reserves stock, and cancellation or rejection releases it. Manual increases count as restocks. Changing from unlimited to tracked stock records an opening balance.
+
+Try setting stock to three and the threshold to two. Buy one unit, check the merchant warning, then cancel the pending order. The balance should return to three. Merchants who enable browser alerts can also receive low-stock push notifications.
+
+### Find nearby jobs
+
+Open `/driver` as an available driver and choose **Use my location** on HTTPS or localhost. Each job list puts the nearest known pickups first and shows straight-line distance. New immediate rides and food dispatch requests can highlight a suggestion for the nearest available driver within 10 km. Rides also require a matching vehicle. Other eligible drivers can still claim the job. Scheduled rides appear in the normal dispatch window.
+
+The browser requests a position every minute while the driver page is visible. The API holds it in memory for two minutes. **Stop matching** clears it immediately when connected. Active delivery location sharing is a separate control.
+
+### Watch live updates
+
+Place an order with the merchant dashboard open. Accept it and send a chat message from the other session. Signed-in views receive refresh signals through `/api/live` and request the latest data using the normal authenticated endpoints. SignalR uses long polling through the existing frontend proxy. Regular refresh timers continue when the connection drops.
+
+The demo uses a single API process. Restarting it clears driver matching positions. Separate API instances would need shared matching state and a SignalR backplane for cross-instance updates.
+
+### Try personalized recommendations
+
+Open the home page as a customer. New accounts see popular and newly published items from open shops. After delivery, **Picked for you** ranks products using the latest 100 delivered order lines, purchases from the same categories and merchants, and the last 30 days of sales. Approved refunds are excluded. The section stays hidden when there are no eligible products.
+
+## 13. Group lunch, parcel routes and restocking
+
+### Share a GrabFood order
+
+1. Sign in with separate customer accounts in two browser profiles. Top up both demo wallets under **Wallet → Merchant orders**. Use an approved GrabFood partner with published food, such as a $4.50 dish and sufficient stock. Group orders use the SQL merchant menu.
+2. Open **Food → Group orders**, choose a restaurant, enter a display name and delivery address, and create the group. A restaurant with a pickup point also needs a destination pin. Each group accepts 2–10 customers for two hours.
+3. Share the QR or copy the link privately. For a phone, the host must open the website using a shared network address first. A localhost QR points back to the scanning device. People who join can see the shared address, display names and selected items.
+4. Each person adds their food on the group page. The host selects **Lock cart & split bill**. Each member pays for their items, with an equal share of delivery and a proportional share of automatic discounts. Rounding distributes any extra cents. Two $4.50 meals with a $1.50 fee cost $5.25 each before discounts.
+5. Each person reviews their share and selects **Approve wallet payment**. The final approval places one restaurant order and charges all wallets in one transaction. Earlier approvals hold no money or stock. If prices or availability change, reopen the cart and lock it again. Reopening clears all approvals. If a wallet is short, top it up and retry.
+6. Members reopen **Orders → Group orders** for the order status and any location shared by the driver. The host has the receipt, PIN, chat, loyalty credit, cancellation and refund controls. Cancelling while pending, rejection, expiry without restaurant acceptance, and approved full refunds return each person's original payment to their wallet.
+
+Group checkout uses one restaurant, immediate delivery, USD wallets and automatic promotions. Manual codes, scheduled times and reward redemption remain in individual checkout.
+
+### Optimize parcel stops
+
+On **Express → Send a parcel**, add two to five recipients. Try Independence Monument as pickup, then Phnom Penh Airport and Royal Palace. **Apply route** puts the closer palace first. Each parcel keeps its contacts, weight, address and collection amount. **Restore original order** undoes the change. Check the fare before booking. The app compares up to 120 sequences using the same straight-line distances as the tariff, with a fixed pickup and no return leg. Road conditions and traffic are outside this estimate.
+
+### Plan restocking
+
+Open **Merchant → Listings**. For each published product with tracked stock and each variant, the report uses delivered units during the past 30 days and excludes approved refunds. A product with 30 sales, four units remaining and a threshold of five shows four days of coverage and a suggested eight-unit restock. This covers the next seven days plus the threshold. A dash means there is no recent sales rate. The estimate never changes inventory automatically.

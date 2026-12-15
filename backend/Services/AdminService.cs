@@ -150,7 +150,8 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
             ActiveOrders = await db.MerchantOrders.CountAsync(x => x.Status == MerchantOrderStatus.Pending || x.Status == MerchantOrderStatus.Accepted || x.Status == MerchantOrderStatus.OnTheWay, ct),
             ActiveDeliveries = await db.ParcelDeliveries.CountAsync(x => x.Status != ParcelDeliveryStatus.Delivered && x.Status != ParcelDeliveryStatus.Failed && x.Status != ParcelDeliveryStatus.Cancelled, ct),
             SimulatedPayments = await db.Payments.SumAsync(x => (decimal?)x.Amount, ct) ?? 0,
-            CompletedOrderValue = await db.MerchantOrders.Where(x => x.Status == MerchantOrderStatus.Delivered).SumAsync(x => (decimal?)x.Total, ct) ?? 0,
+            CompletedOrderValue = await db.MerchantOrders.Where(x => x.Status == MerchantOrderStatus.Delivered
+                && (x.Refund == null || x.Refund.Status != "Approved")).SumAsync(x => (decimal?)x.Total, ct) ?? 0,
             Activity = Enumerable.Range(0, 7).Select(i => { var date = today.AddDays(i - 6); return new {
                 Date = date.ToString("yyyy-MM-dd"),
                 Rides = recentRides.Count(d => d.ToOffset(TimeSpan.FromHours(7)).Date == date),
@@ -195,6 +196,9 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
                 || x.MerchantId != null && db.Merchants.Any(m => m.Id == x.MerchantId && m.UserId == id))
                 && (x.Status == RideStatus.Accepted || x.Status == RideStatus.InProgress), ct))
             throw new ApiException(409, "Complete or cancel this account's active ride before suspending it.");
+        if (!r.IsActive && user.Role == Role.Merchant && await db.MerchantOrders.AnyAsync(x =>
+            x.Merchant.UserId == id && (x.Status == MerchantOrderStatus.Accepted || x.Status == MerchantOrderStatus.OnTheWay), ct))
+            throw new ApiException(409, "Resolve the store's accepted orders before suspending the merchant.");
         if (!r.IsActive && await db.MerchantOrders.AnyAsync(x => x.DriverId != null && db.Drivers.Any(d => d.Id == x.DriverId && d.UserId == id)
             && (x.Status == MerchantOrderStatus.Accepted || x.Status == MerchantOrderStatus.OnTheWay), ct))
             throw new ApiException(409, "Finish the driver's delivery first.");
@@ -230,13 +234,14 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
 
     public async Task UpdateListing(Guid actorId, Guid id, AdminListingRequest r, CancellationToken ct)
     {
-        var listing = await db.MerchantListings.Include(x => x.Merchant).SingleOrDefaultAsync(x => x.Id == id, ct)
+        var listing = await db.MerchantListings.Include(x => x.Merchant).Include(x => x.Choices).SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new ApiException(404, "Listing not found.");
         if (r.IsPublished && listing.Merchant.Approval != "Approved") throw new ApiException(409, "Approve this merchant first.");
         if (listing.Merchant.Service == MerchantServiceKind.GrabRide) throw new ApiException(400, "Ride partners do not sell listings.");
         if (r.Price is < 0.01m or > 999999.99m || decimal.Round(r.Price, 2) != r.Price)
             throw new ApiException(400, "Enter a USD price between 0.01 and 999999.99 with at most two decimal places.");
         listing.Title = Clean(r.Title, 2, 120, "Title");
+        MerchantService.ValidateReceiptTitles(listing);
         listing.Description = r.Description?.Trim() ?? "";
         listing.Price = r.Price;
         await CategoryService.ValidateAssignment(db, r.CategoryId, listing.Merchant.Service, ct);

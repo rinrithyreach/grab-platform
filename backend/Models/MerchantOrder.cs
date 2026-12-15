@@ -75,6 +75,7 @@ public class MerchantOrderItem
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid OrderId { get; set; }
+    public string? AddOnsJson { get; set; }
     public Guid? ChoiceId { get; set; }
     public Guid ListingId { get; set; }
     public string Title { get; set; } = "";

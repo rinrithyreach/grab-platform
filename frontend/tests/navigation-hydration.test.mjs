@@ -44,6 +44,7 @@ for (const destination of ["/merchant", "/store/test-store"]) {
       "@/lib/cart": dataModule("const cart = {}; export const useShop = () => ({ cart }); export const cartDetails = () => ({ count: 2 });"),
       "@/lib/partner-cart": dataModule("const cart = {}; export const usePartnerCart = () => cart; export const partnerTotals = () => ({ count: 0 });"),
       "@/lib/catalog": dataModule("export const STORES = [];"),
+      "@/lib/header-menu": await compile("../lib/header-menu.ts", {}),
       "@/lib/brand": dataModule("export const BRAND = {name: 'Grab'}; export const PROJECT = {year: 2026}; export const SOCIAL_LINKS = []; export const money = value => '$' + value;"),
       "@/lib/wallet": dataModule("export const useWallet = () => ({ balance: 5, hasWallet: true });"),
       "./SettingsMenu": dataModule("export default () => null;"),

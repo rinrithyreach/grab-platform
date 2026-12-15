@@ -38,9 +38,41 @@ public sealed class WalletService(GrabDbContext db, BakongClient bakong)
         Record(wallet, order.Id, "payment", -order.Total, order.Merchant.BusinessName);
     }
 
+    internal async Task<Wallet> CheckShare(FoodGroupMember person, CancellationToken ct)
+    {
+        var account = await db.Wallets.SingleOrDefaultAsync(w => w.UserId == person.UserId && w.Demo == Demo, ct);
+        if (account == null || account.Balance < person.Amount)
+            throw new ApiException(409, "Each member needs a funded wallet covering their share. Check balances and retry.");
+        return account;
+    }
+
+    internal async Task DebitGroup(FoodGroup group, MerchantOrder order, CancellationToken ct)
+    {
+        if (group.People.Sum(p => p.Amount) != order.Total || group.Demo != Demo)
+            throw new ApiException(409, "Reopen the cart and review the new total.");
+        foreach (var person in group.People.OrderBy(p => p.UserId))
+        {
+            var account = await CheckShare(person, ct);
+            person.WalletId = account.Id;
+            if (person.UserId == group.HostId) order.WalletId = account.Id;
+            Record(account, person.Id, "payment", -person.Amount, $"Group order · {order.Merchant.BusinessName}");
+        }
+    }
+
     public async Task Refund(MerchantOrder order, CancellationToken ct)
     {
         if (order.WalletId == null) return;
+        var shares = await db.FoodGroups.Where(g => g.OrderId == order.Id).SelectMany(g => g.People).ToListAsync(ct);
+        if (shares.Count > 0)
+        {
+            if (shares.Sum(p => p.Amount) != order.Total) throw new InvalidOperationException("Invalid group payment total.");
+            foreach (var person in shares.OrderBy(p => p.UserId))
+            {
+                var payer = await db.Wallets.SingleAsync(w => w.Id == person.WalletId && w.UserId == person.UserId, ct);
+                Record(payer, person.Id, "refund", person.Amount, $"Group refund · {order.Merchant.BusinessName}");
+            }
+            return;
+        }
         var wallet = await db.Wallets.SingleAsync(w => w.Id == order.WalletId && w.UserId == order.CustomerId, ct);
         Record(wallet, order.Id, "refund", order.Total, $"Refund · {order.Merchant.BusinessName}");
     }

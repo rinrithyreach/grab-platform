@@ -29,6 +29,12 @@ public class MerchantsController(MerchantService merchants, IAuthService auth, I
     [Authorize(Roles = "Merchant"), HttpGet("me")]
     public Task<MerchantDashboardDto> Me(CancellationToken ct) => merchants.Dashboard(UserId, ct);
 
+    [Authorize(Roles = "Merchant"), HttpGet("inventory")]
+    public Task<object> Inventory(CancellationToken ct) => merchants.InventoryReport(UserId, ct);
+
+    [Authorize(Roles = "Customer"), HttpGet("recommendations")]
+    public Task<object> Recommendations(CancellationToken ct) => merchants.Recommendations(UserId, ct);
+
     [Authorize(Roles = "Merchant"), HttpGet("sales")]
     public Task<MerchantSalesDto> Sales(CancellationToken ct, int days = 7) => merchants.Sales(UserId, days, ct);
 

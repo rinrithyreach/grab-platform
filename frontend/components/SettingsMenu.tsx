@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
+import { useHeaderMenu } from "@/lib/header-menu";
 import { useT } from "@/lib/i18n";
 import { updateSettings, useSettings } from "@/lib/settings";
 import Icon, { type IconName } from "./Icon";
@@ -72,7 +73,7 @@ export function ThemePicker() {
 /** Settings button in the navbar: quick language and theme switches. */
 export default function SettingsMenu() {
   const { t } = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useHeaderMenu();
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -83,7 +84,7 @@ export default function SettingsMenu() {
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("pointerdown", onPointer); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <div ref={ref} className="relative">
@@ -91,7 +92,7 @@ export default function SettingsMenu() {
         ref={buttonRef}
         aria-label={t("settings.title")}
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         className={`grid h-10 w-10 place-items-center rounded-full text-lg transition-colors hover:bg-brand-soft ${open ? "bg-brand-soft text-brand" : ""}`}
       >
         <Icon name="settings" />

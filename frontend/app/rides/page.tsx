@@ -107,8 +107,9 @@ function MyRidesContent() {
     };
     void refresh();
     const id = setInterval(refresh, 2000);
+    window.addEventListener("grab:changed", refresh);
     window.addEventListener("focus", refresh);
-    return () => { ctrl.abort(); clearInterval(id); window.removeEventListener("focus", refresh); };
+    return () => { ctrl.abort(); clearInterval(id); window.removeEventListener("grab:changed", refresh); window.removeEventListener("focus", refresh); };
   }, [canLoad, load]);
 
   async function refreshNow() {

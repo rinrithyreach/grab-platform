@@ -4,6 +4,14 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
+## Group lunches, parcel routes and restocking
+
+Open **Food → Group orders** to invite friends to an order and split the bill. Try the route suggestion on **Express → Send a parcel** and the seven-day forecast under **Merchant → Listings**. The [walkthrough](OPERATIONS.md#13-group-lunch-parcel-routes-and-restocking) includes a two-account demo.
+
+## Advanced shopping and dispatch
+
+[Try the five new features](OPERATIONS.md#12-advanced-shopping-and-dispatch) with a customer, merchant and driver account. The walkthrough covers live SignalR updates, nearby job suggestions, product add-ons, stock history and recommendations.
+
 ## Food delivery, parcel photos and scheduled rides
 
 See the [demo steps](OPERATIONS.md#11-food-handoff-parcel-photos-and-scheduled-rides) for distance-based GrabFood fees, kitchen preparation times, automatic cancellation, delivery PINs, private GrabExpress photos and advance GrabRide bookings.
@@ -14,7 +22,7 @@ See the [feature and setup guide](OPERATIONS.md) for search, order filters, pass
 
 Phases 6–10 add booking retries, dispatch recovery, parcel cash collection and returns, product variants, galleries, scheduling, settlement reports, payout requests, booking chat, browser alerts and loyalty rewards. See [the operations guide](OPERATIONS.md#6-booking-retries-and-dispatch-problems) for the demonstration sequence and provider settings.
 
-Apply `dotnet ef database update --project backend` through `FoodHandoffAndScheduledRides` on the API host and restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
+Apply `dotnet ef database update --project backend` through `FoodGroups` on the API host. Run `npm ci` in `frontend` for the SignalR client, then restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
 
 ## Try the new features
 

@@ -1,5 +1,6 @@
 "use client";
 
+import NearbyMatching from "@/components/NearbyMatching";
 import ScheduledPickup from "@/components/ScheduledPickup";
 import { useNow } from "@/lib/clock";
 
@@ -31,6 +32,12 @@ function Jobs() {
   const { api } = useAuth();
   const { t, pick } = useT();
   const [pins, setPins] = useState<Record<string, string>>({});
+  const [suggestion, suggest] = useState("");
+  useEffect(() => {
+    const offer = (event: Event) => suggest((event as CustomEvent<string>).detail);
+    window.addEventListener("grab:offer", offer);
+    return () => window.removeEventListener("grab:offer", offer);
+  }, []);
   const [data,setData] = useState<DriverJobs>();
   const [error,setError] = useState("");
   const [loadError,setLoadError] = useState("");
@@ -40,6 +47,13 @@ function Jobs() {
     try { const result = await api.driverJobs(signal); if (!signal.aborted) { setData(result); setLoadError(""); } }
     catch (e) { if (!signal.aborted) setLoadError(errorMessage(e,t)); }
   },4000), [api,t,revision]);
+  function distance(id: string) {
+    const km = data?.pickupKm?.[id];
+    return km == null ? null : <p className="text-sm font-semibold" role="status">
+      {suggestion === id && <span className="mr-2 rounded-full bg-brand-soft px-2 py-1 text-brand">{pick("Suggested for you", "ណែនាំសម្រាប់អ្នក")}</span>}
+      {km.toFixed(2)} {pick("km to pickup", "គីឡូម៉ែត្រទៅកន្លែងទទួល")}
+    </p>;
+  }
   async function act(change: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -56,10 +70,12 @@ function Jobs() {
         <p className="text-3xl font-bold text-brand">{money(data.rideTotal+data.foodTotal)}</p>
         <p className="mt-2 text-sm">GrabRide {money(data.rideTotal)} · GrabFood {money(data.foodTotal)}</p>
       </section>
+      {data.isAvailable && <NearbyMatching />}
       <h2 className="text-lg font-bold">{data.vehicleType} · {data.isAvailable ? pick("Available jobs","ការងារដែលអាចទទួលបាន") : pick("Current assignment","ការងារបច្ចុប្បន្ន")}</h2>
       {!data.food.length && !data.rides.length && <p className="card p-5">{pick("No jobs right now. This list refreshes automatically.","មិនមានការងារឥឡូវនេះ។ បញ្ជីនេះធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ។")}</p>}
       {data.rides.map(r => <article key={r.id} className="card space-y-3 p-5">
         <p className="font-bold text-brand">GrabRide · {r.vehicleType} · {money(r.fare)}</p>
+        {distance(r.id)}
         <ScheduledPickup ride={r} />
         <p>{r.pickupLocation} → {r.destination}</p>
         {data.rider?.rideId === r.id && <p>{data.rider.name} {data.rider.phone && <a className="text-brand underline" href={`tel:${data.rider.phone}`}>{data.rider.phone}</a>}</p>}
@@ -72,6 +88,7 @@ function Jobs() {
       </article>)}
       {data.food.map(o => <article key={o.id} className="card space-y-3 p-5">
         <p className="font-bold text-brand">GrabFood · {o.merchant} · {money(o.deliveryFee)}</p>
+        {distance(o.id)}
         <p>{o.pickup}{o.assigned && <> → {o.address} {o.phone && <a className="text-brand underline" href={`tel:${o.phone}`}>{o.phone}</a>}</>}</p>
         <FoodProgress order={o} />
         <DropOffLink lat={o.latitude} lng={o.longitude} />

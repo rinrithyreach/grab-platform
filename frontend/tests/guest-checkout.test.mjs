@@ -17,7 +17,7 @@ async function setup(t, { service = "GrabExpress", user = null, pickup = {} } = 
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost:3000/cart" });
   const previous = { window: globalThis.window, document: globalThis.document, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT, __guestTest: globalThis.__guestTest };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
-  const libs = await loadLibGroup("phone", "card", "guest-orders");
+  const libs = await loadLibGroup("phone", "card", "guest-orders", "partner-cart", "brand", "local-store");
   const cart = { merchantId: "store", merchantName: "Express store", lines: [{ listingId: "item", title: "Product", price: 7, qty: 2, imageUrl: "" }] };
   const quote = { subtotal: 14, discount: 0, codeDiscount: 0, deliveryFee: 1.5, total: 15.5, promotionNames: [] };
   const calls = { guest: [], customer: [], quotes: [], navigation: [], cleared: 0 };
@@ -41,7 +41,7 @@ async function setup(t, { service = "GrabExpress", user = null, pickup = {} } = 
     "@/lib/cart": stub('export const isValidAddress = v => v.length >= 5 && /[a-z]/i.test(v) && /[0-9]/.test(v);'),
     "@/lib/i18n": stub('export const useT = () => ({t:globalThis.__guestTest.t,pick:globalThis.__guestTest.pick,lang:"en"});'),
     "@/lib/merchant-content": stub('export const merchantProductTitle = title => title;'),
-    "@/lib/partner-cart": stub('export const usePartnerCart=()=>globalThis.__guestTest.cart; export const partnerTotals=()=>({count:2,subtotal:14,deliveryFee:1.5,total:15.5}); export const clearSubmittedPartnerCart=()=>globalThis.__guestTest.calls.cleared++; export const clearPartnerCart=()=>{}; export const refreshPartnerCart=()=>false; export const setPartnerQty=()=>{}; export const MAX_PARTNER_QTY=50;'),
+    "@/lib/partner-cart": stub('export const partnerOrderItem=globalThis.__guestTest.libs["partner-cart"].partnerOrderItem; export const usePartnerCart=()=>globalThis.__guestTest.cart; export const partnerTotals=()=>({count:2,subtotal:14,deliveryFee:1.5,total:15.5}); export const clearSubmittedPartnerCart=()=>globalThis.__guestTest.calls.cleared++; export const clearPartnerCart=()=>{}; export const refreshPartnerCart=()=>false; export const setPartnerQty=()=>{}; export const MAX_PARTNER_QTY=50;'),
     "@/lib/promotions": stub('export const usePromotions=()=>globalThis.__guestTest.rules;'),
     "@/lib/toast": stub('export const toast=()=>{};'),
     "@/lib/notifications": stub('export const notify=()=>true;'),

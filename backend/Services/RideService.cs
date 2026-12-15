@@ -158,14 +158,14 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         {
             var driver = await db.Drivers.SingleOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new ApiException(403, "Driver profile required.");
             var vehicle = DriverService.Vehicle(driver.VehicleType);
-            q = q.InDispatchWindow(DateTimeOffset.UtcNow).Where(x => x.DriverId == driver.Id || (!mine && x.Status == RideStatus.Pending && x.VehicleType == vehicle));
+            q = q.InDispatchWindow(DateTimeOffset.UtcNow).Where(x => x.DriverId == driver.Id || (!mine && driver.IsAvailable && x.Status == RideStatus.Pending && x.VehicleType == vehicle));
         }
         if (role == Role.Merchant)
         {
             var merchant = await RideMerchant(userId, ct);
             q = q.Where(r => r.MerchantId == merchant.Id);
         }
-        var rides = await q.OrderByDescending(x => x.CreatedAt).Skip((page - 1) * 50).Take(50).ToListAsync(ct);
+        var rides = await q.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((page - 1) * 50).Take(50).ToListAsync(ct);
         if (role != Role.Customer) return rides.Select(x => x.Dto()).ToList();
         var ids = rides.Select(x => x.Id).ToList();
         var reviewed = await db.Reviews.Where(x => x.CustomerId == userId && ids.Contains(x.RideId)).Select(x => x.RideId)

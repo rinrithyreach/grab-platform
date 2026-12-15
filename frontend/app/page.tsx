@@ -6,6 +6,7 @@ import { useT, type MessageKey } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import StoreCard from "@/components/StoreCard";
 import BannerCarousel from "@/components/BannerCarousel";
+import RecommendedOffers from "@/components/RecommendedOffers";
 import MerchantOffers from "@/components/MerchantOffers";
 import GlobalSearch from "@/components/GlobalSearch";
 import { useFavorites } from "@/lib/favorites";
@@ -121,6 +122,7 @@ export default function Home() {
           {FEATURED.map((s) => <StoreCard key={s.id} store={s} />)}
         </div>
       </section>
+      <RecommendedOffers />
       <BestSellers />
       <div className="mx-auto max-w-6xl px-4"><MerchantOffers variant="rail" /></div>
       <PromoPair />

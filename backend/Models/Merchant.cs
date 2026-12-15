@@ -35,6 +35,8 @@ public class MerchantListing
     public string Description { get; set; } = "";
     public decimal Price { get; set; }
     public List<ProductChoice> Choices { get; set; } = [];
+    public string? AddOnsJson { get; set; }
+    public int LowStockThreshold { get; set; } = 5;
     public string? Gallery { get; set; }
     public Guid ImageId { get; set; }
     public Guid? CategoryId { get; set; }

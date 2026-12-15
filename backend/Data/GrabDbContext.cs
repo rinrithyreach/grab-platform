@@ -5,6 +5,9 @@ namespace Grab.Api.Data;
 
 public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(options)
 {
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<FoodGroup> FoodGroups => Set<FoodGroup>();
+    public DbSet<FoodGroupMember> FoodGroupMembers => Set<FoodGroupMember>();
     public DbSet<AdminAudit> AdminAudits => Set<AdminAudit>();
     public DbSet<AdminProfile> AdminProfiles => Set<AdminProfile>();
     public DbSet<AdminRole> AdminRoles => Set<AdminRole>();
@@ -48,6 +51,7 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        Services.Inventory.Record(this);
         // Store status alerts alongside the change. Location updates must not produce a new alert.
         foreach (var entry in ChangeTracker.Entries().Where(x => x.State == EntityState.Modified).ToList())
         {
@@ -63,6 +67,14 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<FoodGroup>().HasOne<Merchant>().WithMany().HasForeignKey(g => g.MerchantId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<FoodGroup>().HasOne<MerchantOrder>().WithOne().HasForeignKey<FoodGroup>(g => g.OrderId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<FoodGroup>().HasMany(g => g.People).WithOne().HasForeignKey(p => p.GroupId);
+        b.Entity<FoodGroupMember>().HasIndex(p => new { p.UserId, p.GroupId }).IsUnique();
+        b.Entity<FoodGroupMember>().HasOne<User>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<FoodGroupMember>().HasOne<Wallet>().WithMany().HasForeignKey(p => p.WalletId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<MerchantListing>().Property(l => l.LowStockThreshold).HasDefaultValue(5).HasSentinel(-1);
+        b.Entity<StockMovement>().HasIndex(m => new { m.ListingId, m.CreatedAt });
         b.Entity<MerchantListing>().HasMany(l => l.Choices).WithOne().HasForeignKey(v => v.ListingId);
         b.Entity<ProductChoice>().ToTable(t => t.HasCheckConstraint("CK_Choice", "[Stock] >= 0 AND [Price] > 0"));
         b.Entity<MerchantOrder>().Property(o => o.DeliveryIssue).HasMaxLength(300);

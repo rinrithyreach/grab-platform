@@ -13,6 +13,7 @@ const TITLES: Record<string, MessageKey> = {
   "/express": "express.title",
   "/express/send": "express.sendParcel",
   "/food": "food.title",
+  "/groups": "food.groups",
   "/favorites": "fav.title",
   "/login": "nav.login",
   "/mart": "mart.title",

@@ -35,5 +35,20 @@ test("a variant keeps its own quantity, price and stock across a cart refresh",a
     assert.deepEqual(lib.partnerCart().lines.map(x=>[x.title,x.price,x.qty]),[["Rice",3,1],["Rice · Large",6,2]]);
     assert.equal(lib.refreshPartnerCart("shop","Restaurant",[item]),1);
     assert.equal(lib.partnerCart().lines[0].listingId,"rice");
+    // Customized lines stay separate but reserve from the same variant.
+    const large = { ...item, stock: 2, id: "rice:large" };
+    assert.ok(lib.putPartnerItem({ ...large, id: "rice:large+egg" }));
+    assert.ok(lib.putPartnerItem(large));
+    assert.equal(lib.putPartnerItem({ ...large, id: "rice:large+sauce" }), false);
+    lib.setPartnerQty("rice:large", 2);
+    assert.equal(lib.partnerCart().lines[2].qty, 1);
+    const variant = { ...item, choices: [{name:"Large",id:"large",price:6,stock:2}] };
+    lib.refreshPartnerCart("shop","Restaurant",[{...variant,addOns:[{id:"egg",name:"Egg",price:0.5}]}]);
+    const customized = lib.partnerCart().lines[1];
+    assert.equal(customized.title, "Rice · Large · Egg");
+    assert.equal(customized.price, 6.5);
+    assert.deepEqual(lib.partnerOrderItem(customized), { listingId:"rice", choiceId:"large", addOnIds:["egg"], quantity:1 });
+    assert.equal(lib.refreshPartnerCart("shop","Restaurant",[variant]),1);
+    assert.equal(lib.partnerCart().lines[1].listingId, "rice:large");
   } finally {globalThis.window=old;}
 });

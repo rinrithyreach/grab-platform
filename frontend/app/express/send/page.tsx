@@ -12,7 +12,7 @@ import { useNow } from "@/lib/clock";
 import { useT } from "@/lib/i18n";
 import { normalizePhoneNumber } from "@/lib/phone";
 import { usePlatformSettings } from "@/lib/platform";
-import { PLACES, type Place } from "@/lib/places";
+import { PLACES, optimalStops, type Place } from "@/lib/places";
 import { toast } from "@/lib/toast";
 
 const limits = { Documents: 0.5, Small: 3, Medium: 10, Large: 50 };
@@ -75,6 +75,10 @@ function Booking({ user }: { user: User }) {
   const router = useRouter();
   const now = useNow();
   const [points, setPoints] = useState<Place[]>([PLACES[0], PLACES[2]]);
+  // Keep each recipient's uncontrolled form fields and size selection with their map pin.
+  const [keys, setKeys] = useState([0, 1]);
+  const [undo, setUndo] = useState<number[] | null>(null);
+  const route = points.length > 2 ? optimalStops(points) : null;
   const [pin, setPin] = useState(1);
   const [service,setService] = useState<ParcelRequest["serviceType"]>("Instant");
   const [vehicle,setVehicle] = useState<NonNullable<ParcelRequest["vehicleType"]>>("Motorcycle");
@@ -86,8 +90,17 @@ function Booking({ user }: { user: User }) {
   const expired = review && now >= Date.parse(review.quote.expiresAt);
   const locked = busy || !!review;
   function changePoint(index: number, point: Place) {
+    setUndo(null);
     setPoints(previous => previous.map((old, i) => i === index ? point : old));
     setPin(index);
+  }
+
+  function reorder(order: number[], remember: boolean) {
+    setUndo(remember ? keys.map((_, i) => order.indexOf(i)) : null);
+    setKeys(order.map(i => keys[i]));
+    setPoints(order.map(i => points[i]));
+    setPin(order.indexOf(pin));
+    setError("");
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -136,12 +149,14 @@ function Booking({ user }: { user: User }) {
 
   return <form onSubmit={submit} className="mt-6 grid items-start gap-6 lg:grid-cols-[1.15fr_1fr]">
     <fieldset disabled={locked} className="min-w-0 space-y-4">
-      {points.map((point, i) => <Contact key={i} user={user} index={i} point={point} onPoint={p => changePoint(i, p)} />)}
+      {points.map((point, i) => <Contact key={keys[i]} user={user} index={i} point={point} onPoint={p => changePoint(i, p)} />)}
       <div className="flex flex-wrap gap-3">
         {points.length < 6 && <button type="button" className="btn-outline text-sm" onClick={() => {
-          setPoints([...points, PLACES.find(p => p !== points.at(-1))!]); setPin(points.length);
+          setKeys([...keys, Math.max(...keys) + 1]); setUndo(null);
+          setPoints([...points, PLACES.find(p => !points.includes(p))!]); setPin(points.length);
         }}>{pick("+ Add a drop-off", "+ បន្ថែមទីតាំងប្រគល់")}</button>}
         {points.length > 2 && <button type="button" className="btn-outline text-sm" onClick={() => {
+          setKeys(keys.slice(0, -1)); setUndo(null);
           setPoints(points.slice(0, -1)); setPin(Math.min(pin, points.length - 2));
         }}>{pick("Remove last drop-off", "លុបទីតាំងចុងក្រោយ")}</button>}
       </div>
@@ -173,6 +188,18 @@ function Booking({ user }: { user: User }) {
     </fieldset>
     <aside className="card min-w-0 space-y-4 p-5 lg:sticky lg:top-24">
       <h2 className="text-lg font-bold">{t("express.estimate")}</h2>
+      {!review && route && <section className="space-y-2 rounded-xl bg-brand-soft p-4 text-sm" aria-live="polite">
+        <h3 className="font-bold">{pick("Best drop-off order", "លំដាប់ប្រគល់ល្អបំផុត")}</h3>
+        {!Number.isFinite(route.best) ? <p>{pick("Choose different pins for consecutive stops.", "សូមជ្រើសទីតាំងខុសគ្នាសម្រាប់ចំណុចបន្តបន្ទាប់។")}</p> :
+          <>
+            <p>{t("express.sender")} → {route.order.slice(1).map(i => t("express.recipient") + " " + i).join(" → ")}</p>
+            <p className="tabular-nums">{route.changed && <>{route.before.toFixed(2)} → </>}{route.best.toFixed(2)} km · {pick("Straight-line distance", "ចម្ងាយត្រង់")}</p>
+            {route.changed ? <button type="button" disabled={busy} className="btn-primary text-sm" onClick={() => reorder(route.order, true)}>
+              {pick("Apply route", "ប្រើផ្លូវនេះ")}</button> : <p className="font-semibold text-brand">{pick("Shortest sequence selected", "បានជ្រើសលំដាប់ខ្លីបំផុត")}</p>}
+            {undo && <button type="button" className="underline" disabled={busy} onClick={() => reorder(undo, false)}>
+              {pick("Restore original order", "ត្រឡប់ទៅលំដាប់ដើម")}</button>}
+          </>}
+      </section>}
       <div className="flex flex-wrap gap-2">
         {points.map((_, i) => <button type="button" key={i} className={`${pin === i ? "btn-primary" : "btn-outline"} h-9 text-xs`}
           aria-pressed={pin === i} onClick={() => setPin(i)}>{i ? `${t("express.recipient")} ${i}` : t("express.sender")}</button>)}

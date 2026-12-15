@@ -1,6 +1,6 @@
 # Grab Platform backend
 
-Run `dotnet ef database update --project backend` from the repository root before starting the updated API. See the [feature walkthrough](../OPERATIONS.md) for migrations through `FoodHandoffAndScheduledRides`, merchant approvals, dispatch, recovery, the SQL wallet, optional Bakong configuration and analytics.
+Run `dotnet ef database update --project backend` from the repository root before starting the updated API. See the [feature walkthrough](../OPERATIONS.md) for migrations through `FoodGroups`, merchant approvals, dispatch, recovery, the SQL wallet, optional Bakong configuration and analytics.
 
 .NET 10 controller API with EF Core SQL Server, Windows Authentication, PasswordHasher, JWT roles, Swagger, and SQL-backed integration tests. Read [frontend analysis/API mapping](FRONTEND_ANALYSIS.md), [API contracts](API_DOCUMENTATION.md), and [database ERD](DATABASE_ERD.md).
 

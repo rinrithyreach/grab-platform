@@ -23,6 +23,7 @@ public record MerchantRegisterRequest(
     [Required, StringLength(128, MinimumLength = 12)] string Password,
     [Required] MerchantProfileRequest Profile);
 
+public record ProductAddOn(Guid Id, [Required, StringLength(36)] string Name, decimal Price, [StringLength(24)] string? Group = null);
 public record ChoiceInput(Guid? Id, [Required, StringLength(45)] string Name, decimal Price, int Stock, int? OriginalStock = null);
 public record ChoiceView(Guid Id, string Name, decimal Price, int Stock);
 public record MerchantListingRequest(
@@ -31,7 +32,8 @@ public record MerchantListingRequest(
     [property: JsonRequired] [Range(typeof(decimal), "0.01", "999999.99")] decimal Price,
     [property: JsonRequired] Guid ImageId,
     bool IsPublished, bool ShowInSlideshow, Guid? CategoryId = null,
-    [Range(0, 1000000000)] int? Stock = null, int? OriginalStock = null, List<ChoiceInput>? Choices = null, List<Guid>? Gallery = null);
+    [Range(0, 1000000000)] int? Stock = null, int? OriginalStock = null, List<ChoiceInput>? Choices = null, List<Guid>? Gallery = null,
+    [MaxLength(12)] List<ProductAddOn>? AddOns = null, [Range(0, 1000000)] int? LowStockThreshold = null);
 
 // Public names use BusinessName (the rider's name for GrabRide). License plates stay private.
 public record MerchantPublicDto(Guid Id, MerchantServiceKind Service, string BusinessName,
@@ -44,9 +46,10 @@ public record MerchantProfileDto(Guid Id, MerchantServiceKind Service, string Bu
     string Approval = "Pending", string? ApprovalNote = null, DeliveryVehicleType CourierVehicle = DeliveryVehicleType.Motorcycle, DateTimeOffset? PausedUntil = null,
     double? PickupLatitude = null, double? PickupLongitude = null);
 public record MerchantListingDto(Guid Id, string Title, string Description, decimal Price,
-    Guid ImageId, string ImageUrl, bool IsPublished, bool ShowInSlideshow, DateTimeOffset UpdatedAt, Guid? CategoryId = null, int? Stock = null, List<ChoiceView>? Choices = null, List<Guid>? Gallery = null);
+    Guid ImageId, string ImageUrl, bool IsPublished, bool ShowInSlideshow, DateTimeOffset UpdatedAt, Guid? CategoryId = null, int? Stock = null, List<ChoiceView>? Choices = null, List<Guid>? Gallery = null,
+    List<ProductAddOn>? AddOns = null, int LowStockThreshold = 5);
 public record MerchantOfferDto(Guid Id, string Title, string Description, decimal Price,
-    string ImageUrl, MerchantPublicDto Merchant, Guid? CategoryId = null, int? Stock = null, List<ChoiceView>? Choices = null, List<Guid>? Gallery = null);
+    string ImageUrl, MerchantPublicDto Merchant, Guid? CategoryId = null, int? Stock = null, List<ChoiceView>? Choices = null, List<Guid>? Gallery = null, List<ProductAddOn>? AddOns = null);
 public record SalesDay(DateOnly Date, int Orders, decimal NetSales);
 public record ProductSales(Guid ListingId, string Title, int Units, decimal GrossSales);
 public record MerchantSalesDto(List<SalesDay> Days, List<ProductSales> Products, decimal Discounts);

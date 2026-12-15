@@ -17,6 +17,7 @@ import { ProductDetailSkeleton } from "./Skeleton";
 export default function MerchantProductDetails({ merchantId, listingId }: { merchantId: string; listingId: string }) {
   const { api } = useAuth();
   const { t, pick } = useT();
+  const [extraIds, setExtraIds] = useState<string[]>([]);
   const [selection, choose] = useState("");
   const [photo, show] = useState("");
   const [offer, setOffer] = useState<MerchantOffer | null>(null);
@@ -54,9 +55,16 @@ export default function MerchantProductDetails({ merchantId, listingId }: { merc
   const Product = offer.merchant.service === "GrabFood" ? FoodProductDetails : ExpressProductDetails;
   const variant = offer.choices?.find(x => x.id === selection);
   const main = offer.gallery?.includes(photo) ? api.productPhoto(photo) : offer.imageUrl;
-  const shown = { ...offer, imageUrl: main, ...(variant && { cartKey:offer.id+":"+variant.id, title:offer.title+" · "+variant.name, price:variant.price, stock:variant.stock }) };
+  const options = offer.addOns ?? [];
+  const extras = options.filter(a => extraIds.includes(a.id));
+  const base = variant ? { ...offer, title: offer.title+" · "+variant.name, price: variant.price, stock: variant.stock } : offer;
+  const cartKey = offer.id + (variant ? ":" + variant.id : "") + extras.map(a => "+" + a.id).sort().join("");
+  const shown = { ...base, imageUrl: main, cartKey,
+    title: base.title + (extras.length ? " · " + extras.map(a => a.name).join(", ") : ""),
+    price: Math.round(extras.reduce((sum, a) => sum + a.price, base.price) * 100) / 100 };
+  const groups = [...new Set(options.map(a => a.group?.toLowerCase() || ""))];
   return <>
-    {(!!offer.choices?.length || !!offer.gallery?.length || offer.merchant.isOpen === false) && <section className="card mx-auto mt-5 max-w-5xl space-y-3 p-4">
+    {(options.length > 0 || !!offer.choices?.length || !!offer.gallery?.length || offer.merchant.isOpen === false) && <section className="card mx-auto mt-5 max-w-5xl space-y-3 p-4">
       {offer.merchant.isOpen === false && <p className="font-semibold text-amber-700">{pick("Closed now. Check the opening hours before ordering.","ហាងកំពុងបិទ។ សូមពិនិត្យម៉ោងបើក។")}</p>}
       {!!offer.choices?.length && <div className="flex flex-wrap gap-2">
         <button className={!variant ? "btn-primary" : "btn-outline"} onClick={()=>choose("")}>{pick("Standard","ធម្មតា")} · ${offer.price.toFixed(2)}</button>
@@ -64,12 +72,27 @@ export default function MerchantProductDetails({ merchantId, listingId }: { merc
           {v.name} · ${v.price.toFixed(2)} {!v.stock && t("wish.unavailable")}
         </button>)}
       </div>}
+      {groups.map(group => {
+        const items = options.filter(a => (a.group?.toLowerCase() || "") === group);
+        return <fieldset key={group} className="border-t border-border pt-3">
+          <legend className="pr-3 font-semibold">{items[0].group || pick("Extras", "បន្ថែម")} <span className="text-xs font-normal text-muted">{group ? pick("Choose up to one", "ជ្រើសរើសមួយ") : pick("Optional", "មិនចាំបាច់")}</span></legend>
+          <div className="flex flex-wrap gap-2">{items.map(a => {
+            const selected = extraIds.includes(a.id);
+            return <button type="button" key={a.id} aria-pressed={selected}
+              className="rounded-full border border-border px-4 py-2 text-sm font-semibold aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand"
+              onClick={() => setExtraIds(current => selected ? current.filter(id => id !== a.id)
+                : [...current.filter(id => !group || !items.some(x => x.id === id)), a.id])}>
+              {selected && "✓ "}{a.name}{a.price > 0 && " +$" + a.price.toFixed(2)}
+            </button>;
+          })}</div>
+        </fieldset>;
+      })}
       {!!offer.gallery?.length && <div className="flex gap-2 overflow-x-auto">{["",...offer.gallery].map((id,index)=>
         <button key={id} aria-pressed={photo===id} onClick={()=>show(id)} className="shrink-0 rounded-xl border-2 border-transparent aria-pressed:border-brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="size-16 rounded-lg object-cover" src={id ? api.productPhoto(id) : offer.imageUrl} alt={offer.title+" "+(index+1)}/>
         </button>)}</div>}
     </section>}
-    <Product key={offer.id+selection+photo} offer={shown} others={others} />
+    <Product key={cartKey+photo} offer={shown} others={others} />
     <div className="mx-auto max-w-5xl px-4 pb-28"><PublicFeedback merchantId={merchantId} listingId={listingId} /></div></>;
 }

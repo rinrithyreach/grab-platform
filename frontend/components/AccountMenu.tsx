@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useHeaderMenu } from "@/lib/header-menu";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { money } from "@/lib/brand";
 import Icon, { type IconName } from "./Icon";
@@ -31,7 +32,7 @@ export default function AccountMenu({ name, avatarUrl, accountHref, accountLabel
   isActive: (href: string) => boolean;
 }) {
   const { t } = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useHeaderMenu();
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -42,7 +43,7 @@ export default function AccountMenu({ name, avatarUrl, accountHref, accountLabel
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("pointerdown", onPointer); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, setOpen]);
 
   const item = "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors hover:bg-brand-soft hover:text-brand";
   const avatar = (size: string) => avatarUrl
@@ -57,7 +58,7 @@ export default function AccountMenu({ name, avatarUrl, accountHref, accountLabel
         aria-label={accountLabel}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         className={`grid h-10 w-10 place-items-center rounded-full transition-shadow hover:ring-2 hover:ring-brand-soft ${open || isActive(accountHref) ? "ring-2 ring-brand" : ""}`}
       >
         {avatar("h-9 w-9")}

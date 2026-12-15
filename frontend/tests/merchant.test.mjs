@@ -152,6 +152,7 @@ test("GrabRide dashboard saves and restores checked days and times without listi
     "./MerchantRideRequests": dataModule('export default () => null;'),
     "./FoodLocation": dataModule("export const RestaurantLocation = () => null;"),
     "./MerchantOrders": dataModule('export default () => null;'),
+    "./MerchantInventory": dataModule('export const AddOnEditor = () => null; export const InventoryReport = () => null;'),
     "./MerchantSalesPanel": dataModule('export default () => null;'),
     "./CourierPanel": dataModule('export default () => null;'),
     "./MerchantOfferCard": dataModule('export default () => null;'),

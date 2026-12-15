@@ -12,7 +12,7 @@ import { money } from "@/lib/brand";
 import { isValidAddress } from "@/lib/cart";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { merchantProductTitle } from "@/lib/merchant-content";
-import { clearPartnerCart, clearSubmittedPartnerCart, MAX_PARTNER_QTY, partnerTotals, refreshPartnerCart, setPartnerQty, usePartnerCart } from "@/lib/partner-cart";
+import { clearPartnerCart, clearSubmittedPartnerCart, MAX_PARTNER_QTY, partnerOrderItem, partnerTotals, refreshPartnerCart, setPartnerQty, usePartnerCart } from "@/lib/partner-cart";
 import { usePromotions } from "@/lib/promotions";
 import { toast } from "@/lib/toast";
 import { notify } from "@/lib/notifications";
@@ -93,7 +93,7 @@ export default function PartnerCheckout() {
     if (!merchantId || !cart.lines.length || !canCheckout || missingPoint) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, scheduledFor, usePoints, deliveryLatitude, deliveryLongitude, items: cart.lines.map(l => ({ listingId: l.listingId.split(":")[0], ...(l.listingId.includes(":") && {choiceId:l.listingId.split(":")[1]}), quantity: l.qty })), promoCode: promoCode || undefined }, ctrl.signal)
+      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, scheduledFor, usePoints, deliveryLatitude, deliveryLongitude, items: cart.lines.map(partnerOrderItem), promoCode: promoCode || undefined }, ctrl.signal)
         .then(quote => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote, error: "" }); })
         .catch(err => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote: null, error: errorMessage(err, t) }); });
     }, 150);
@@ -151,7 +151,7 @@ export default function PartnerCheckout() {
         promoCode: promoCode || undefined,
         expectedTotal: quote.total, ...(scheduledFor && {scheduledFor}), ...(usePoints && {usePoints}),
         currency,
-        items: cart.lines.map((l) => ({ listingId: l.listingId.split(":")[0], ...(l.listingId.includes(":") && {choiceId:l.listingId.split(":")[1]}), quantity: l.qty })),
+        items: cart.lines.map(partnerOrderItem),
       };
       let order: MerchantOrder;
       if (guest) {

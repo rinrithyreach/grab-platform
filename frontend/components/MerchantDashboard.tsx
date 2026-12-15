@@ -15,6 +15,7 @@ import MerchantProfileFields from "./MerchantProfileFields";
 import MerchantOfferCard from "./MerchantOfferCard";
 import RideWorkSchedule from "./RideWorkSchedule";
 import MerchantRideRequests from "./MerchantRideRequests";
+import { AddOnEditor, InventoryReport, type OptionDraft } from "./MerchantInventory";
 import MerchantSalesPanel from "./MerchantSalesPanel";
 import CourierPanel from "./CourierPanel";
 import MerchantOrders from "./MerchantOrders";
@@ -78,6 +79,8 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
   const [description, setDescription] = useState(initial?.description ?? "");
   const [stock, setStock] = useState(initial?.stock?.toString() ?? "");
   const [gallery, setGallery] = useState(initial?.gallery ?? []);
+  const [addOns, setAddOns] = useState<OptionDraft[]>((initial?.addOns ?? []).map(a => ({ ...a, price: String(a.price) })));
+  const [threshold, setThreshold] = useState(String(initial?.lowStockThreshold ?? 5));
   const [variants,setVariants] = useState((initial?.choices ?? []).map(v => ({ id:v.id, name:v.name, price:String(v.price), stock:String(v.stock), originalStock:v.stock as number | undefined })));
   const [price, setPrice] = useState(initial?.price.toString() ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? null);
@@ -113,6 +116,7 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
         setImage(uploaded); setFile(null); setUploading(false);
       }
       const saved = await api.saveMerchantListing({ title, description, price: Number(price), gallery,
+        addOns: addOns.map(a => ({ ...a, price: Number(a.price) })), lowStockThreshold: Number(threshold),
         choices:variants.map(v=>({...v,price:Number(v.price),stock:Number(v.stock)})),
         stock: stock === "" ? null : Number(stock), originalStock: initial?.stock ?? null, categoryId, imageId: uploaded.id, isPublished: published, showInSlideshow: featured }, initial?.id);
       onSaved(saved); toast(t("merchant.saved"));
@@ -131,8 +135,12 @@ function ListingEditor({ profile, initial, onSaved, onCancel }: {
           <label className="label" htmlFor="listing-stock">{pick("Available quantity", "ចំនួននៅសល់")}</label>
           <input id="listing-stock" className="input" type="number" min="0" max="1000000000" step="1" inputMode="numeric"
             placeholder={pick("Unlimited", "មិនកំណត់")} value={stock} onChange={e => setStock(e.target.value)} aria-describedby="stock-help" />
-          <p className="mt-2 text-xs text-muted" id="stock-help">{pick("Leave blank for unlimited stock. Enter 0 to show sold out. Low stock starts at 5 units.", "ទុកទទេសម្រាប់ស្តុកមិនកំណត់។ បញ្ចូល 0 ដើម្បីបង្ហាញថាអស់ស្តុក។ ស្តុកទាបនៅពេលសល់ 5 ឬតិចជាងនេះ។")}</p>
+          <p className="mt-2 text-xs text-muted" id="stock-help">{pick("Leave blank for unlimited stock. Enter 0 to show sold out.", "ទុកទទេសម្រាប់ស្តុកមិនកំណត់។ បញ្ចូល 0 ដើម្បីបង្ហាញថាអស់ស្តុក។")}</p>
         </div>
+        <label className="label">{pick("Low stock alert for this item and variants", "ជូនដំណឹងស្តុកទាបសម្រាប់ផលិតផលនិងជម្រើស")}
+          <input className="input" required type="number" min="0" max="1000000" value={threshold} onChange={e => setThreshold(e.target.value)} />
+        </label>
+        <AddOnEditor items={addOns} change={setAddOns} />
         <div className="space-y-3 rounded-xl border border-border p-3">
           <h3 className="font-semibold">{pick("Variants","ជម្រើសផលិតផល")}</h3>
           <p className="text-xs text-muted">{pick("The price and stock above apply to the standard item. Add a separate price and stock for each option.","កំណត់តម្លៃ និងស្តុកសម្រាប់ជម្រើសនីមួយៗ។")}</p>
@@ -208,8 +216,9 @@ export default function MerchantDashboard() {
       finally { busy = false; }
     };
     const timer = setInterval(() => { if (document.visibilityState !== "hidden") void refresh(); }, 5000);
+    window.addEventListener("grab:changed", refresh);
     window.addEventListener("focus", refresh);
-    return () => { ctrl.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); };
+    return () => { ctrl.abort(); clearInterval(timer); window.removeEventListener("grab:changed", refresh); window.removeEventListener("focus", refresh); };
   }, [api, tab, editor, data?.profile.service]);
 
   if (!data && !error) return <DashboardSkeleton />;
@@ -236,7 +245,8 @@ export default function MerchantDashboard() {
     <ProfileEditor key={`${data.profile.id}-profile`} initial={data.profile} onSaved={(profile) => setData((previous) => previous ? { ...previous, profile } : previous)} />
   </div>;
 
-  const lowStock = data.listings.filter(l => l.isPublished && l.stock != null && l.stock <= 5);
+  const lowStock = data.listings.filter(l => l.isPublished && ((l.stock != null && l.stock <= (l.lowStockThreshold ?? 5)) ||
+    l.choices?.some(v => v.stock <= (l.lowStockThreshold ?? 5))));
   const tabs = [
     ["orders", t("merchant.orders")],
     ["listings", t("merchant.listings")],
@@ -299,14 +309,18 @@ export default function MerchantDashboard() {
       {editor !== null ? <ListingEditor key={editor === "new" ? "new" : editor.id} profile={data.profile} initial={editor === "new" ? undefined : editor} onCancel={() => setEditor(null)} onSaved={(listing) => {
         setData((previous) => previous ? { ...previous, listings: [listing, ...previous.listings.filter((l) => l.id !== listing.id)] } : previous); setEditor(null);
       }} /> : <>
+        <InventoryReport />
         <div className="mt-6 flex items-center justify-between gap-3"><h2 className="text-xl font-bold">{t("merchant.listings")}</h2><button className="btn-primary text-sm" onClick={() => setEditor("new")}>+ {t("merchant.newListing")}</button></div>
         {data.listings.length === 0 ? <div className="card mt-5 p-8 text-center"><p className="text-4xl" aria-hidden>🏪</p><p className="mx-auto mt-4 max-w-lg text-muted">{t("merchant.noListings")}</p></div> : <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{data.listings.map((listing) => <article key={listing.id} className="card overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={listing.imageUrl} alt={listing.title} loading="lazy" className="aspect-[16/10] w-full object-cover" />
           <div className="space-y-3 p-5"><div className="flex flex-wrap gap-2"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${listing.isPublished ? "bg-brand-soft text-brand" : "bg-background text-muted"}`}>{t(listing.isPublished ? "merchant.published" : "merchant.draft")}</span>{listing.isPublished && listing.showInSlideshow && <span className="rounded-full bg-accent/15 px-2 py-1 text-xs">{t("merchant.featured")}</span>}</div><h3 className="break-words font-bold">{listing.title}</h3>
-            <p className={listing.stock != null && listing.stock <= 5 ? "text-sm font-bold text-amber-700 dark:text-amber-300" : "text-sm text-muted"}>
+            <p className={listing.stock != null && listing.stock <= (listing.lowStockThreshold ?? 5) ? "text-sm font-bold text-amber-700 dark:text-amber-300" : "text-sm text-muted"}>
               {listing.stock == null ? pick("Unlimited stock", "ស្តុកមិនកំណត់") : listing.stock === 0 ? t("wish.unavailable") : pick(`${listing.stock} available`, `នៅសល់ ${listing.stock}`)}
-            </p><p className="line-clamp-2 text-sm text-muted">{listing.description}</p><div className="flex items-center justify-between gap-3"><p className="font-bold">{money(listing.price)}</p><button className="btn-outline h-9 px-4 text-sm" aria-label={`${t("merchant.edit")}: ${listing.title}`} onClick={() => setEditor(listing)}>{t("merchant.edit")}</button></div></div>
+            </p>
+            {listing.choices?.filter(v => v.stock <= (listing.lowStockThreshold ?? 5)).map(v =>
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-300" key={v.id}>{v.name} · {v.stock}</p>)}
+            <p className="line-clamp-2 text-sm text-muted">{listing.description}</p><div className="flex items-center justify-between gap-3"><p className="font-bold">{money(listing.price)}</p><button className="btn-outline h-9 px-4 text-sm" aria-label={`${t("merchant.edit")}: ${listing.title}`} onClick={() => setEditor(listing)}>{t("merchant.edit")}</button></div></div>
         </article>)}</div>}
       </>}
     </>}

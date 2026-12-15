@@ -30,6 +30,7 @@ public class DriverService(GrabDbContext db, AdminAccessService access) : IDrive
         if (!user.IsActive) throw new ApiException(409, "Choose an active customer account.");
         if (user.Role != Role.Customer || await db.Rides.AnyAsync(x => x.CustomerId == user.Id, ct)
             || await db.MerchantOrders.AnyAsync(x => x.CustomerId == user.Id, ct)
+            || await db.FoodGroupMembers.AnyAsync(x => x.UserId == user.Id && x.WalletId != null, ct)
             || await db.ParcelDeliveries.AnyAsync(x => x.CustomerId == user.Id, ct))
             throw new ApiException(409, "Use a dedicated customer account with no ride or order history for driver onboarding.");
         if (await db.Wallets.AnyAsync(w => w.UserId == user.Id && w.Balance > 0, ct)

@@ -30,7 +30,7 @@ export function PublicFeedback({ merchantId, listingId }: { merchantId: string; 
   </section>;
 }
 
-function DriverPin({ location }: { location: RideDriverLocation }) {
+export function DriverPin({ location }: { location: Pick<RideDriverLocation, "latitude" | "longitude" | "updatedAt"> }) {
   const { pick, dateLocale } = useT();
   const now = useNow();
   const node = useRef<HTMLDivElement>(null);
@@ -70,7 +70,7 @@ function Invoice({ order, close }: { order: MerchantOrder; close: () => void }) 
     <p className="my-2 text-sm">{new Date(order.createdAt).toLocaleString(dateLocale)} · {t(`orders.status.${order.status}`)}</p>
     <p className="break-words text-sm">{order.deliveryAddress}</p>
     <dl className="my-5 space-y-3 border-y border-border py-4">
-      {order.items.map(i => <div key={i.choiceId ?? i.listingId} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title,lang,order.service)} · {money(i.unitPrice)}</dt><dd>{money(i.lineTotal)}</dd></div>)}
+      {order.items.map(i => <div key={(i.choiceId ?? i.listingId) + (i.addOns ?? []).map(a => a.id).join("+")} className="flex justify-between gap-4"><dt>{i.quantity} × {merchantProductTitle(i.title,lang,order.service)} · {money(i.unitPrice)}</dt><dd>{money(i.lineTotal)}</dd></div>)}
       <div className="flex justify-between"><dt>{t("cart.subtotal")}</dt><dd>{money(order.subtotal)}</dd></div>
       <div className="flex justify-between"><dt>{pick("Discounts","បញ្ចុះតម្លៃ")}</dt><dd>−{money((order.discount ?? 0)+(order.codeDiscount ?? 0))}</dd></div>
       <div className="flex justify-between"><dt>{t("cart.deliveryFee")}</dt><dd>{money(order.deliveryFee)}</dd></div>

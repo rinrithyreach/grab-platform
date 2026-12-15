@@ -49,7 +49,10 @@ export type Vehicle = "Motorcycle" | "Rickshaw" | "Car";
 export type Variant = { id: string; name: string; stock: number; price: number };
 export interface MerchantProfile extends MerchantProfileRequest { pickupLatitude?: number | null; pickupLongitude?: number | null; isOpen?: boolean; pausedUntil?: string | null; courierVehicle?: Vehicle; id: string; approval?: string; approvalNote?: string | null }
 export type MerchantPublic = Omit<MerchantProfile, "ownerName" | "motorcycleLicensePlate">;
+export interface ProductAddOn { id: string; name: string; price: number; group?: string | null }
 export interface MerchantListingRequest {
+  addOns?: ProductAddOn[];
+  lowStockThreshold?: number;
   gallery?: string[];
   choices?: (Omit<Variant, "id"> & { id?: string; originalStock?: number })[];
   title: string; description: string; price: number; imageId: string; isPublished: boolean; showInSlideshow: boolean;
@@ -58,7 +61,7 @@ export interface MerchantListingRequest {
   originalStock?: number | null;
 }
 export interface MerchantListing extends MerchantListingRequest { id: string; imageUrl: string; updatedAt: string }
-export interface MerchantOffer { choices?: Variant[]; gallery?: string[]; cartKey?: string; id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null; stock?: number | null }
+export interface MerchantOffer { addOns?: ProductAddOn[]; choices?: Variant[]; gallery?: string[]; cartKey?: string; id: string; title: string; description: string; price: number; imageUrl: string; merchant: MerchantPublic; categoryId?: string | null; stock?: number | null }
 export interface MerchantSales {
   days: { date: string; orders: number; netSales: number }[];
   products: { listingId: string; title: string; units: number; grossSales: number }[];
@@ -96,7 +99,7 @@ export type MerchantOrderStatus = "Pending" | "Accepted" | "OnTheWay" | "Deliver
 export type OrderPaymentMethod = "Cash" | "Card" | "Wallet";
 export interface PlaceOrderRequest {
   scheduledFor?: string; usePoints?: boolean; deliveryLatitude?: number; deliveryLongitude?: number;
-  merchantId: string; items: { listingId: string; choiceId?: string; quantity: number }[];
+  merchantId: string; items: { listingId: string; choiceId?: string; addOnIds?: string[]; quantity: number }[];
   deliveryAddress: string; note: string; paymentMethod: OrderPaymentMethod;
   promoCode?: string;
   expectedTotal?: number;
@@ -104,7 +107,7 @@ export interface PlaceOrderRequest {
   currency?: Currency;
 }
 export interface OrderQuote { distanceKm?: number | null; etaMinutes?: number | null; subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
-export interface MerchantOrderItem { choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
+export interface MerchantOrderItem { addOns?: ProductAddOn[]; choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
 export interface FoodProgress {
   estimatedReadyAt?: string | null; readyAt?: string | null; estimatedDeliveryAt?: string | null;
   requiresPin?: boolean; distanceKm?: number | null; expired?: boolean;
@@ -186,6 +189,7 @@ export type QueueKind = "merchants" | "support" | "refunds";
 export interface DailyReport { date: string; bookings: number; completed: number; food: number; shop: number; rides: number; parcels: number; refunds: number }
 export interface SupportTicket { id: string; subject: string; message: string; reply: string | null; createdAt: string }
 export interface DriverJobs {
+  pickupKm?: Record<string, number>;
   rider: { rideId: string; name: string; phone: string } | null;
   rides: Ride[]; rideTotal: number; foodTotal: number; isAvailable: boolean; vehicleType: string;
   food: (FoodProgress & { latitude?: number | null; longitude?: number | null; id: string; issue?: string; merchant: string; pickup: string; address: string | null; phone: string | null; cashDue: number; currency: Currency; exchangeRate: number; status: string; assigned: boolean; deliveryFee: number })[];
@@ -409,6 +413,10 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     },
     saveMerchantListing: async (body: MerchantListingRequest, id?: string) => withImage(await request<MerchantListing>(
       id ? `/api/merchants/listings/${encodeURIComponent(id)}` : "/api/merchants/listings", id ? "PATCH" : "POST", body)),
+    recommendations: async (signal: AbortSignal) => {
+      const result = await request<{ personalized: boolean; offers: MerchantOffer[] }>("/api/merchants/recommendations", "GET", undefined, signal);
+      return { ...result, offers: result.offers.map(withImage) };
+    },
     merchantOffers: async (service?: MerchantServiceKind, page = 1, signal?: AbortSignal, categoryId?: string) =>
       (await request<MerchantOffer[]>(`/api/merchants/offers?page=${page}${service ? `&service=${encodeURIComponent(service)}` : ""}${categoryId ? `&categoryId=${encodeURIComponent(categoryId)}` : ""}`, "GET", undefined, signal)).map(withImage),
     merchantStorefront: async (id: string, signal?: AbortSignal) => {

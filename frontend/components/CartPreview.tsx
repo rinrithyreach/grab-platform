@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { money } from "@/lib/brand";
 import { cartDetails, setQty, useShop } from "@/lib/cart";
 import { getItem } from "@/lib/catalog";
+import { useHeaderMenu } from "@/lib/header-menu";
 import { useT } from "@/lib/i18n";
 import { partnerTotals, setPartnerQty, usePartnerCart } from "@/lib/partner-cart";
 import { chosenOptions } from "@/lib/pricing";
@@ -25,7 +26,7 @@ export default function CartPreview({ active }: { active: boolean }) {
   const partner = usePartnerCart();
   const food = cartDetails(cart);
   const partnerSum = partnerTotals(partner);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useHeaderMenu();
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -55,7 +56,7 @@ export default function CartPreview({ active }: { active: boolean }) {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <div

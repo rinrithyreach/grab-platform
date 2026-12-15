@@ -235,6 +235,8 @@ public partial class ApiTests
         Assert.Equal("hash123",await Check(Payment()));
         foreach (var wrong in new[] { Payment("other@nbcq"), Payment(amount:1), Payment(currency:"KHR"), Payment(hash:""), new { responseCode=1, errorCode=9 } })
             Assert.Equal(502,(await Assert.ThrowsAsync<Grab.Api.Middleware.ApiException>(() => Check(wrong))).Status);
+        config["Bakong:Token"] = "";
+        Assert.Equal(503, (await Assert.ThrowsAsync<Grab.Api.Middleware.ApiException>(() => Check(Payment()))).Status);
     }
 
     private class TestEnvironment : IHostEnvironment

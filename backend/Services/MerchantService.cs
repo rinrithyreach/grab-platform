@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace Grab.Api.Services;
 
-public class MerchantService(GrabDbContext db)
+public partial class MerchantService(GrabDbContext db)
 {
     public const int MaxImageBytes = 2 * 1024 * 1024;
     public static string ImageUrl(Guid id) => $"/api/merchant-images/{id}";
@@ -104,9 +104,9 @@ public class MerchantService(GrabDbContext db)
         .Select(v => new ChoiceView(v.Id, v.Name, v.Price, v.Stock)).ToList();
     private static List<Guid> Gallery(MerchantListing l) => l.Gallery?.Split(',').Select(Guid.Parse).ToList() ?? [];
     private static MerchantListingDto Listing(MerchantListing l) => new(l.Id, l.Title, l.Description,
-        l.Price, l.ImageId, ImageUrl(l.ImageId), l.IsPublished, l.ShowInSlideshow, l.UpdatedAt, l.CategoryId, l.Stock, Options(l), Gallery(l));
+        l.Price, l.ImageId, ImageUrl(l.ImageId), l.IsPublished, l.ShowInSlideshow, l.UpdatedAt, l.CategoryId, l.Stock, Options(l), Gallery(l), ProductOptions.Read(l.AddOnsJson), l.LowStockThreshold);
     private static MerchantOfferDto Offer(MerchantListing l) => new(l.Id, l.Title, l.Description,
-        l.Price, ImageUrl(l.ImageId), PublicProfile(l.Merchant), l.CategoryId, l.Stock, Options(l), Gallery(l));
+        l.Price, ImageUrl(l.ImageId), PublicProfile(l.Merchant), l.CategoryId, l.Stock, Options(l), Gallery(l), ProductOptions.Read(l.AddOnsJson));
 
     public async Task<MerchantDashboardDto> Dashboard(Guid userId, CancellationToken ct)
     {
@@ -181,6 +181,15 @@ public class MerchantService(GrabDbContext db)
         return new MerchantImage { MerchantId = merchantId, Data = bytes, ContentType = mime };
     }
 
+    // A receipt stores the product and variant together, including the separator.
+    internal static void ValidateReceiptTitles(MerchantListing listing)
+    {
+        if (listing.Choices.Any(c => ReceiptTitle(listing.Title, c.Name).Length > OrderLimits.MaxReceiptTitle))
+            throw new ApiException(400, "Shorten the product or variant name so the combined order title fits 120 characters.");
+    }
+
+    internal static string ReceiptTitle(string title, string variant) => $"{title} · {variant}";
+
     public async Task<MerchantListingDto> SaveListing(Guid userId, Guid? id, MerchantListingRequest r, CancellationToken ct)
     {
         var merchant = await Mine(userId, ct);
@@ -200,6 +209,8 @@ public class MerchantService(GrabDbContext db)
         listing.Description = Text(r.Description, 10, 1500, "Listing description");
         if (r.Price is < 0.01m or > 999999.99m || decimal.Round(r.Price, 2) != r.Price)
             throw new ApiException(400, "Enter a USD price between 0.01 and 999999.99 with at most two decimal places.");
+        if (r.AddOns != null) listing.AddOnsJson = ProductOptions.Save(r.AddOns, listing.AddOnsJson);
+        if (r.LowStockThreshold.HasValue) listing.LowStockThreshold = r.LowStockThreshold.Value;
         if (r.Gallery is { } photos)
         {
             if (photos.Count > 5 || photos.Contains(r.ImageId) ||
@@ -216,7 +227,7 @@ public class MerchantService(GrabDbContext db)
             foreach (var c in choices)
             {
                 var name = Text(c.Name,1,45,"Variant name");
-                if (listing.Title.Length + name.Length > 117 || c.Stock is < 0 or > 1000000 ||
+                if (c.Stock is < 0 or > 1000000 ||
                     c.Price is < 0.01m or > 999999.99m || decimal.Round(c.Price,2) != c.Price)
                     throw new ApiException(400,"Review the variant name, stock and price.");
                 ProductChoice variant;
@@ -243,6 +254,7 @@ public class MerchantService(GrabDbContext db)
                 throw new ApiException(409,"Complete open orders before removing their variants.");
             foreach (var v in previous.Values) { listing.Choices.Remove(v); db.Choices.Remove(v); }
         }
+        ValidateReceiptTitles(listing);
         listing.Price = r.Price;
         if (r.Stock.HasValue || r.OriginalStock.HasValue)
         {

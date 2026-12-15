@@ -65,6 +65,8 @@ internal static class FoodDelivery
         if (order.EstimatedReadyAt != null && order.ReadyAt == null)
             throw new ApiException(409, "Wait for the restaurant to mark the food ready for pickup.");
         if (order.EstimatedReadyAt != null) RefreshArrival(order, DateTimeOffset.UtcNow);
+        // A store may take over delivery after a driver returns the food.
+        order.DeliveryIssue = null;
         order.Status = MerchantOrderStatus.OnTheWay;
     }
 

@@ -46,6 +46,9 @@ public sealed class BakongClient(HttpClient http, IConfiguration config, IHostEn
 
     public async Task<string?> Verify(WalletTopUp topUp, CancellationToken ct)
     {
+        if (config["Bakong:Mode"] != "Live" || string.IsNullOrWhiteSpace(config["Bakong:Token"]) ||
+            string.IsNullOrWhiteSpace(Account))
+            throw new ApiException(503, "Bakong is not configured for payment verification.");
         // Bakong's lookup identifier is the MD5 of the exact issued payload.
         var md5 = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(topUp.Qr)));
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api-bakong.nbc.gov.kh/v1/check_transaction_by_md5");

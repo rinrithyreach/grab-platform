@@ -200,6 +200,12 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         return Dto(delivery);
     }
 
+    private static void RequireCurrentStop(ParcelDelivery delivery, DeliveryStop stop)
+    {
+        if (delivery.Stops.Any(x => x.Position < stop.Position && x.Status == DeliveryStopStatus.Pending))
+            throw new ApiException(409, "Finish earlier drop-off stops first.");
+    }
+
     public async Task<ParcelDeliveryDto> UpdateStop(Guid userId, Guid id, Guid stopId, DeliveryStopStatus status,
         string? failureReason, string? deliveryPin, CancellationToken ct, IFormFile? photo = null)
     {
@@ -211,8 +217,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         var stop = delivery.Stops.SingleOrDefault(x => x.Id == stopId) ?? throw new ApiException(404, "Stop not found.");
         if (stop.Status != DeliveryStopStatus.Pending || status is not (DeliveryStopStatus.Delivered or DeliveryStopStatus.Failed))
             throw new ApiException(409, "Invalid stop status transition.");
-        if (delivery.Stops.Any(x => x.Position < stop.Position && x.Status == DeliveryStopStatus.Pending))
-            throw new ApiException(409, "Finish earlier drop-off stops first.");
+        RequireCurrentStop(delivery, stop);
         if (status == DeliveryStopStatus.Delivered && stop.CodAmount > 0 && !stop.CodCollected)
             throw new ApiException(409, "Confirm cash on delivery collection before marking this stop delivered.");
         if (status == DeliveryStopStatus.Delivered && stop.DeliveryPin != null && stop.DeliveryPin != deliveryPin)
@@ -278,6 +283,8 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
             if (delivery.Status is not (ParcelDeliveryStatus.PickedUp or ParcelDeliveryStatus.InTransit)
                 || stop.Status != DeliveryStopStatus.Pending)
                 throw new ApiException(409, "Collect cash while this drop-off is active.");
+            RequireCurrentStop(delivery, stop);
+            if (stop.CodCollected) throw new ApiException(409, "Cash collection is already recorded for this stop.");
             stop.CodCollected = true;
         }
         delivery.UpdatedAt = DateTimeOffset.UtcNow;

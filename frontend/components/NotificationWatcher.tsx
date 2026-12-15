@@ -242,9 +242,10 @@ export default function NotificationWatcher() {
     }
     // Check straight away when the person comes back to the tab.
     const onVisible = () => { if (document.visibilityState === "visible") void run(); };
+    window.addEventListener("grab:changed", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     void run();
-    return () => { ctrl.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
+    return () => { ctrl.abort(); clearTimeout(timer); window.removeEventListener("grab:changed", onVisible); document.removeEventListener("visibilitychange", onVisible); };
   }, [api, ready, userId, role, t]);
 
   // New products and wishlist changes (guests and customers; merchants and admins don't shop).

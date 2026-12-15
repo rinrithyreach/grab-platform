@@ -53,6 +53,7 @@ builder.Services.AddScoped<ICommerceService, CommerceService>();
 builder.Services.AddScoped<MerchantService>();
 builder.Services.AddScoped<BannerService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<FoodGroupService>();
 builder.Services.AddScoped<WalletService>();
 builder.Services.AddHttpClient<BakongClient>(client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -64,6 +65,10 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<PushKeys>();
 builder.Services.AddHostedService<BookingWorker>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, LiveUserId>();
+builder.Services.AddSingleton<DriverMatching>();
+builder.Services.AddScoped<LiveUpdates>();
 builder.Services.AddDataProtection();
 builder.Services.AddControllers(o => o.Filters.Add<BookingFilter>()).AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
@@ -92,7 +97,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddCors(o => o.AddPolicy("frontend", p => p.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
-    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token", "Idempotency-Key").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
+    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token", "Idempotency-Key", "X-SignalR-User-Agent", "X-Requested-With").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -154,6 +159,26 @@ app.UseCors("frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    if (!context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/api/live") ||
+        HttpMethods.IsGet(context.Request.Method))
+    {
+        await next();
+        return;
+    }
+    var db = context.RequestServices.GetRequiredService<GrabDbContext>();
+    var live = context.RequestServices.GetRequiredService<LiveUpdates>();
+    live.Observe(db);
+    await next();
+    // BookingFilter commits the booking before we send the refresh signal.
+    if (context.Response.StatusCode is >= 200 and < 300) await live.Publish(db);
+});
+app.MapHub<LiveHub>("/api/live", options =>
+{
+    options.CloseOnAuthenticationExpiration = true;
+    options.LongPolling.PollTimeout = TimeSpan.FromSeconds(18);
+}).RequireAuthorization();
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 

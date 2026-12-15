@@ -68,7 +68,7 @@ export function platformNotice(settings: PlatformSettings | null, pathname: stri
   if (settings.maintenanceMode) messages.push(settings.maintenanceMessage);
   else {
     if (!settings.ridesEnabled && pathname === "/ride") messages.push("GrabRide is temporarily paused for new bookings.");
-    if (!settings.foodEnabled && ["/food", "/cart"].includes(pathname)) messages.push("GrabFood is temporarily paused for new orders.");
+    if (!settings.foodEnabled && ["/food", "/cart", "/groups"].includes(pathname)) messages.push("GrabFood is temporarily paused for new orders.");
     if (!settings.expressEnabled && ["/express", "/express/send", "/cart"].includes(pathname)) messages.push("GrabExpress is temporarily paused for new bookings and orders.");
     if (!settings.customerRegistrationEnabled && pathname === "/register") messages.push("New customer registrations are temporarily paused.");
     if (!settings.merchantRegistrationEnabled && pathname === "/merchant/register") messages.push("New merchant registrations are temporarily paused.");
