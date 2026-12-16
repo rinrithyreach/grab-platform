@@ -135,10 +135,10 @@ export function reorder(order: Order, confirmReplace: (otherStoreName: string) =
 }
 
 /**
- * Add a merchant partner's product to the cart (one store per cart, like addToCart).
+ * Add a merchant partner's product to the cart.
  * Returns "ok", "declined" (user kept their other cart) or "limit" (quantity/line limit reached).
  */
-export function addPartnerItem(offer: PartnerOffer, confirmReplace: (otherStoreName: string) => boolean, qty = 1): "ok" | "declined" | "limit" {
+export function addPartnerItem(offer: PartnerOffer, confirmReplace: (otherStoreName: string) => boolean, qty = 1, multi = false): "ok" | "declined" | "limit" {
   if (offer.stock != null && offer.stock < qty) return "limit";
   const { cart } = shop.get();
   if (cart.lines.length) {
@@ -146,11 +146,11 @@ export function addPartnerItem(offer: PartnerOffer, confirmReplace: (otherStoreN
     clearCart();
   }
   const partner = partnerCart();
-  if (partner.lines.length && partner.merchantId !== offer.merchant.id) {
+  if (!multi && partner.lines.length && partner.merchantId !== offer.merchant.id) {
     if (!confirmReplace(partner.merchantName)) return "declined";
     clearPartnerCart();
   }
-  return putPartnerItem(offer, qty) ? "ok" : "limit";
+  return putPartnerItem(offer, qty, multi) ? "ok" : "limit";
 }
 
 /**

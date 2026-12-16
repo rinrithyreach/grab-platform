@@ -22,6 +22,13 @@ public class OrdersController(OrderService orders) : ApiControllerBase
     [HttpPost("quote")]
     public Task<OrderQuoteDto> Quote(OrderQuoteRequest r, CancellationToken ct) => orders.Quote(UserId, r, ct);
 
+    [HttpPost("multi/quote")]
+    public Task<List<StoreQuote>> MultiQuote(MultiCheckoutRequest r, CancellationToken ct) => orders.MultiQuote(UserId, r, ct);
+
+    [HttpPost("multi")]
+    public async Task<ActionResult<List<MerchantOrderDto>>> Multi(MultiCheckoutRequest r, CancellationToken ct) =>
+        StatusCode(201, await orders.PlaceMulti(UserId, r, ct));
+
     [HttpPost, ProducesResponseType<MerchantOrderDto>(201)]
     public async Task<ActionResult<MerchantOrderDto>> Place(PlaceOrderRequest r, CancellationToken ct) =>
         StatusCode(201, await orders.Place(UserId, r, ct));

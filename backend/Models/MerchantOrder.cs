@@ -38,6 +38,8 @@ public class MerchantOrder
     /// <summary>Riel per US dollar when the order was placed, so later rate changes never alter a receipt.</summary>
     public decimal ExchangeRate { get; set; } = Currencies.KhrPerUsd;
     public Guid? WalletId { get; set; }
+    // Shared payment reference for the independently fulfilled parts of a multi-store checkout.
+    public Guid? CheckoutId { get; set; }
     public RefundRequest? Refund { get; set; }
     public DateTimeOffset? ScheduledFor { get; set; }
     public double? DeliveryLatitude { get; set; }

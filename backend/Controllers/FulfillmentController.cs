@@ -77,7 +77,7 @@ public class FulfillmentController(GrabDbContext db, AdminAccessService access) 
             throw new ApiException(403,"Only the store or administrator can verify a returned delivery.");
         if (order.Status == MerchantOrderStatus.Accepted || input.Returned)
         {
-            driver.IsAvailable = true;
+            await DeliveryBatches.Release(db, driver, order.Id, ct);
             order.Status = MerchantOrderStatus.Accepted;
             order.DriverId = null;
             order.DriverRequested = !input.Returned;

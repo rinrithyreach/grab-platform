@@ -99,7 +99,71 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
             : new { rideId = active.Id, name = active.GuestName ?? "Guest", phone = active.GuestPhone ?? "" };
         var rideTotal = await db.Rides.Where(r => r.DriverId == driver.Id && r.Status == RideStatus.Completed).SumAsync(r => r.Fare, ct);
         var foodTotal = await db.MerchantOrders.Where(o => o.DriverId == driver.Id && o.Status == MerchantOrderStatus.Delivered).SumAsync(o => o.DeliveryFee, ct);
-        return new { driver.IsAvailable, driver.VehicleType, food, pickupKm, rider, rides = rides.Select(r => r.Dto()), rideTotal, foodTotal };
+        var batches = await DeliveryBatches.Suggest(db, food.Where(o => !o.assigned && o.ReadyAt != null).Select(o => o.Id).ToList(), ct);
+        var pickupMinutes = pickupKm.ToDictionary(x => x.Key, x => Math.Max(1, (int)Math.Ceiling(DriverMatching.TravelMinutes(x.Value, driver.VehicleType))));
+        if (!driver.IsAvailable) food = food.OrderBy(o => o.DistanceKm).ThenBy(o => o.Id).ToList();
+        return new { driver.IsAvailable, driver.VehicleType, food, pickupKm, pickupMinutes, batches, rider, rides = rides.Select(r => r.Dto()), rideTotal, foodTotal };
+    }
+
+    [HttpGet("demand"), Authorize(Roles = "Driver,Admin")]
+    public async Task<object> Demand([FromServices] AdminAccessService access, CancellationToken ct)
+    {
+        bool includeRides;
+        if (UserRole == Role.Admin)
+            includeRides = (await access.Require(UserId, "orders.view", ct)).Has("rides.view");
+        else
+        {
+            await Driver(ct);
+            includeRides = true;
+        }
+        var now = DateTimeOffset.UtcNow;
+        // Snap pickups to ~2 km cells. No individual pickup, destination, or driver coordinates leave this endpoint.
+        var cells = new Dictionary<(int Y, int X), (int Rides, int Food)>();
+        if (includeRides)
+        {
+            var rides = await db.Rides.InDispatchWindow(now).Where(r => r.Status == RideStatus.Pending)
+                .GroupBy(r => new { Y = Math.Floor(r.PickupLatitude * 50), X = Math.Floor(r.PickupLongitude * 50) })
+                .Select(g => new { g.Key.Y, g.Key.X, Count = g.Count() }).ToListAsync(ct);
+            foreach (var r in rides) cells[((int)r.Y, (int)r.X)] = (r.Count, 0);
+        }
+        var stores = await db.MerchantOrders.Where(o => o.DriverRequested && o.DriverId == null &&
+                o.Status == MerchantOrderStatus.Accepted && o.Merchant.Service == MerchantServiceKind.GrabFood)
+            .GroupBy(o => new { o.MerchantId, o.Merchant.PickupLatitude, o.Merchant.PickupLongitude, o.Merchant.Address })
+            .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        int unmapped = 0;
+        foreach (var store in stores)
+        {
+            var pickup = FoodDelivery.Pickup(new Merchant { Service = MerchantServiceKind.GrabFood,
+                Address = store.Key.Address, PickupLatitude = store.Key.PickupLatitude, PickupLongitude = store.Key.PickupLongitude });
+            if (pickup is not (double lat, double lng)) { unmapped += store.Count; continue; }
+            var key = ((int)Math.Floor(lat * 50), (int)Math.Floor(lng * 50));
+            var counts = cells.GetValueOrDefault(key);
+            cells[key] = (counts.Rides, counts.Food + store.Count);
+        }
+        return new { at = now, unmapped, includeRides, cells = cells.Select(c => new {
+            lat = (c.Key.Y + 0.5) / 50, lng = (c.Key.X + 0.5) / 50, c.Value.Rides, c.Value.Food
+        }).OrderByDescending(c => c.Rides + c.Food) };
+    }
+
+    public record BatchClaim(Guid FirstId, Guid SecondId);
+
+    [HttpPost("batch"), Authorize(Roles = "Driver")]
+    public async Task<object> Batch(BatchClaim request, CancellationToken ct)
+    {
+        var driver = await Driver(ct);
+        var jobs = await DeliveryBatches.Ready(db).Where(o => o.Id == request.FirstId || o.Id == request.SecondId).ToListAsync(ct);
+        if (!driver.IsAvailable || jobs.Count != 2 || DeliveryBatches.Plan(jobs[0], jobs[1]) is not { } plan)
+            throw new ApiException(409, "These deliveries can no longer be combined. Refresh the available jobs.");
+        foreach (var order in jobs)
+        {
+            order.DriverId = driver.Id;
+            order.DriverRequested = false;
+            order.DeliveryIssue = null;
+            order.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        driver.IsAvailable = false;
+        await db.SaveChangesAsync(ct);
+        return plan;
     }
 
     [HttpPost("{id:guid}/{actionName:regex(^(claim|pickup|deliver)$)}"), Authorize(Roles = "Driver")]
@@ -124,7 +188,7 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
             FoodDelivery.Confirm(order, confirmation?.DeliveryPin);
             order.Status = MerchantOrderStatus.Delivered;
             await Accounting.Complete(db, order, ct);
-            driver.IsAvailable = true;
+            await DeliveryBatches.Release(db, driver, order.Id, ct);
             order.DriverLatitude = order.DriverLongitude = null;
             order.DriverUpdatedAt = null;
         }

@@ -21,7 +21,7 @@ public sealed class BookingFilter(GrabDbContext db, IDataProtectionProvider prot
         var http = context.HttpContext;
         var path = http.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
         if (!HttpMethods.IsPost(http.Request.Method) ||
-            path is not ("/api/orders" or "/api/orders/guest" or "/api/rides" or "/api/rides/guest" or "/api/deliveries" or "/api/wallet/topups") ||
+            path is not ("/api/orders" or "/api/orders/multi" or "/api/orders/guest" or "/api/rides" or "/api/rides/guest" or "/api/deliveries" or "/api/wallet/topups") ||
             !http.Request.Headers.TryGetValue("Idempotency-Key", out var raw))
         {
             await next();

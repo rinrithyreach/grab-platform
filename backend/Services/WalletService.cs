@@ -38,6 +38,19 @@ public sealed class WalletService(GrabDbContext db, BakongClient bakong)
         Record(wallet, order.Id, "payment", -order.Total, order.Merchant.BusinessName);
     }
 
+    internal async Task DebitCheckout(Guid customerId, List<MerchantOrder> orders, CancellationToken ct)
+    {
+        var wallet = await db.Wallets.SingleOrDefaultAsync(w => w.UserId == customerId && w.Demo == Demo, ct)
+            ?? throw new ApiException(409, "Top up your wallet before checkout.");
+        var reference = Guid.NewGuid();
+        foreach (var order in orders)
+        {
+            order.WalletId = wallet.Id;
+            order.CheckoutId = reference;
+        }
+        Record(wallet, reference, "payment", -orders.Sum(o => o.Total), $"Multi-store checkout · {orders.Count} stores · {reference.ToString("N")[..8]}");
+    }
+
     internal async Task<Wallet> CheckShare(FoodGroupMember person, CancellationToken ct)
     {
         var account = await db.Wallets.SingleOrDefaultAsync(w => w.UserId == person.UserId && w.Demo == Demo, ct);

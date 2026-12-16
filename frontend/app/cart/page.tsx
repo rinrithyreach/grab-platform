@@ -14,7 +14,8 @@ import { useNow } from "@/lib/clock";
 import { formatTime, isOpenAt } from "@/lib/hours";
 import { canPayWithWallet, chosenOptions } from "@/lib/pricing";
 import { toast } from "@/lib/toast";
-import { usePartnerCart } from "@/lib/partner-cart";
+import MultiCheckout from "@/components/MultiCheckout";
+import { partnerGroups, usePartnerCart } from "@/lib/partner-cart";
 import { useWallet } from "@/lib/wallet";
 import { useAuth } from "@/lib/auth";
 import BackButton from "@/components/BackButton";
@@ -78,7 +79,8 @@ export default function CartPage() {
   const partner = usePartnerCart();
 
   // Products from a merchant partner have their own checkout (saved by the API).
-  if (partner.lines.length && !lines.length) return <PartnerCheckout />;
+  if (partner.lines.length && !lines.length) return partnerGroups(partner).length > 1
+    ? <MultiCheckout cart={partner} key={user?.id} /> : <PartnerCheckout />;
 
   if (!store || store.kind !== "food" || !lines.length) {
     return (

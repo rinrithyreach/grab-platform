@@ -19,13 +19,14 @@ const quote = await deliveryQuote.json();
 assert.ok(quote.totalFare > 0 && quote.pricingMode === "DemoStraightLineUsd", "The API supplies the parcel fare");
 const { STORES } = await loadLib("catalog", "hours");
 const active = STORES.filter((s) => s.kind === "food");
-const routes = ["/", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits", ...active.map((s) => `/store/${s.id}`)];
+const routes = ["/", "/assistant", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits", ...active.map((s) => `/store/${s.id}`)];
 
 for (const route of routes) {
   const response = await fetch(new URL(route, base), { redirect: "manual" });
   assert.equal(response.status, 200, route);
   const html = await response.text();
   if (route === "/") {
+    assert.ok(html.includes('href="/assistant"'), "Home links to the shopping assistant");
     assert.ok(html.includes('href="/express"'), "Home links to Express");
     assert.ok(!html.includes('href="/mart"'), "Mart is absent from home navigation");
     assert.ok(html.includes('href="/merchant"'), "Home navigation links to the merchant portal");

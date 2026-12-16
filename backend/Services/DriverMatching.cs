@@ -36,16 +36,31 @@ public sealed class DriverMatching
     }
 
     // An offer is a suggestion. Standard availability, claim and concurrency checks still apply.
-    public async Task<Guid?> Nearest(GrabDbContext db, double? lat, double? lng, RideVehicleType? required)
+    internal static double TravelMinutes(double km, string vehicle) => km * 60 / (DriverService.Vehicle(vehicle) switch
+    {
+        RideVehicleType.Motorcycle => 24d, RideVehicleType.Rickshaw => 17d, _ => 20d
+    });
+
+    public async Task<Guid?> Recommend(GrabDbContext db, double? lat, double? lng, RideVehicleType? required, DateTimeOffset? ready)
     {
         var nearby = positions.Keys.Select(id => new { Id = id, Km = Distance(id, lat, lng) })
-            .Where(p => p.Km <= 10).OrderBy(p => p.Km).Select(p => p.Id).ToList();
+            .Where(p => p.Km <= 10).ToDictionary(p => p.Id, p => p.Km!.Value);
         if (nearby.Count == 0) return null;
-        var eligible = await db.Drivers.AsNoTracking().Where(d => d.IsAvailable && nearby.Contains(d.UserId) &&
+        var ids = nearby.Keys.ToList();
+        var now = DateTimeOffset.UtcNow;
+        var since = now.AddHours(-1);
+        var wait = Math.Max(0, (ready - now)?.TotalMinutes ?? 0);
+        var eligible = await db.Drivers.AsNoTracking().Where(d => d.IsAvailable && ids.Contains(d.UserId) &&
             db.Users.Any(u => u.Id == d.UserId && u.IsActive && u.Role == Role.Driver))
-            .Select(d => new { d.UserId, d.VehicleType }).ToListAsync();
-        var ids = eligible.Where(d => required == null || DriverService.Vehicle(d.VehicleType) == required)
-            .Select(d => d.UserId).ToHashSet();
-        return nearby.Where(ids.Contains).Select(id => (Guid?)id).FirstOrDefault();
+            .Select(d => new { d.UserId, d.VehicleType,
+                Jobs = db.Rides.Count(r => r.DriverId == d.Id && r.Status == RideStatus.Completed && r.CompletedAt >= since)
+                    + db.MerchantOrders.Count(o => o.DriverId == d.Id && o.Status == MerchantOrderStatus.Delivered && o.UpdatedAt >= since)
+            }).ToListAsync();
+        // Minimize late pickup and unnecessary waiting. A bounded workload penalty spreads comparable jobs.
+        return eligible.Where(d => (required == null || DriverService.Vehicle(d.VehicleType) == required) && Current(d.UserId) != null)
+            .OrderBy(d => {
+                var travel = TravelMinutes(nearby[d.UserId], d.VehicleType);
+                return Math.Max(wait, travel) + 0.25 * Math.Max(0, wait - travel) + Math.Min(6, 2 * d.Jobs);
+            }).ThenBy(d => nearby[d.UserId]).ThenBy(d => d.UserId).Select(d => (Guid?)d.UserId).FirstOrDefault();
     }
 }

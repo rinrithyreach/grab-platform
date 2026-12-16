@@ -53,7 +53,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             && o.DriverLatitude is double lat && o.DriverLongitude is double lng ? new(lat, lng, null, at) : null,
         o.Refund?.Status, o.Refund?.Response, o.ScheduledFor, customer != null || o.CustomerId == null ? o.DeliveryIssue : null, o.PointsSpent,
         o.DistanceKm, o.EstimatedReadyAt, o.ReadyAt, o.EstimatedDeliveryAt,
-        owner ? o.DeliveryPin : null, o.DeliveryPin != null, o.Expired, o.DeliveryLatitude, o.DeliveryLongitude);
+        owner ? o.DeliveryPin : null, o.DeliveryPin != null, o.Expired, o.DeliveryLatitude, o.DeliveryLongitude, owner ? o.CheckoutId : null);
 
     private static void CheckPage(int page)
     {
@@ -75,6 +75,57 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         await db.SaveChangesAsync(ct);
         if (transaction != null) await transaction.CommitAsync(ct);
         return Dto(order, owner: true);
+    }
+
+    private async Task<List<MerchantOrder>> Baskets(Guid customerId, MultiCheckoutRequest request, bool reserve, CancellationToken ct)
+    {
+        if (request.Stores.Count is < 2 or > 4 || request.Stores.Any(s => s == null || s.MerchantId == Guid.Empty ||
+                s.Items == null || (reserve && !s.ExpectedTotal.HasValue)) ||
+            request.Stores.Select(s => s.MerchantId).Distinct().Count() != request.Stores.Count ||
+            request.Stores.Sum(s => s.Items.Count) > OrderLimits.MaxLines)
+            throw new ApiException(400, "Choose 2–4 distinct stores with up to 30 items and confirm each store total.");
+        var address = reserve ? Address(request.DeliveryAddress) : "";
+        var orders = new List<MerchantOrder>();
+        foreach (var basket in request.Stores)
+        {
+            // Only the first basket can qualify for a first-purchase promotion, including during quoting.
+            var order = await Build(customerId, basket.MerchantId, basket.Items, ct, null, reserve);
+            FoodDelivery.Price(order, request.DeliveryLatitude, request.DeliveryLongitude);
+            var price = await Price(orders.Count == 0 ? customerId : null, order, null, false, reserve, ct);
+            if (reserve && price.Total != basket.ExpectedTotal)
+                throw new ApiException(409, "A store total changed. Refresh prices before paying.");
+            order.PaymentMethod = OrderPaymentMethod.Wallet;
+            order.DeliveryAddress = address;
+            order.Note = Note(request.Note);
+            order.Discount = price.Discount;
+            order.DeliveryFee = price.DeliveryFee;
+            order.Total = price.Total;
+            if (reserve && order.Merchant.Service == MerchantServiceKind.GrabFood)
+            {
+                order.DeliveryPin = FoodDelivery.NewPin();
+                FoodDelivery.Plan(order, 20, order.CreatedAt);
+            }
+            orders.Add(order);
+        }
+        return orders;
+    }
+
+    public async Task<List<StoreQuote>> MultiQuote(Guid customerId, MultiCheckoutRequest request, CancellationToken ct) =>
+        (await Baskets(customerId, request, false, ct)).Select(o => new StoreQuote(o.MerchantId, o.Merchant.BusinessName,
+            o.Items.Select(ProductOptions.Receipt).ToList(), o.Subtotal, o.Discount, o.DeliveryFee, o.Total, o.DistanceKm)).ToList();
+
+    public async Task<List<MerchantOrderDto>> PlaceMulti(Guid customerId, MultiCheckoutRequest request, CancellationToken ct)
+    {
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await RequireCustomer(customerId, ct);
+        var orders = await Baskets(customerId, request, true, ct);
+        await wallet.DebitCheckout(customerId, orders, ct);
+        foreach (var order in orders)
+            db.PushNotices.Add(new PushNotice { UserId = order.Merchant.UserId, Title = "New order", Path = "/merchant" });
+        db.MerchantOrders.AddRange(orders);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+        return orders.Select(o => Dto(o, owner: true)).ToList();
     }
 
     public async Task<GuestOrderResponse> PlaceGuest(GuestOrderRequest r, CancellationToken ct)
@@ -348,7 +399,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         await RestoreStock(order, ct);
         order.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return Dto(order);
+        return Dto(order, owner: true);
     }
 
     private async Task<Merchant> MyStore(Guid userId, CancellationToken ct) =>

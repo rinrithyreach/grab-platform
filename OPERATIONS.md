@@ -1,6 +1,6 @@
 # Grab platform walkthrough
 
-Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `FoodGroups`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
+Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `MultiStoreCheckout`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
 
 For a demonstration, use separate browser profiles for the customer, merchant, driver and administrator. Start with merchant approval in step 5 and use the development payment mode in step 4.
 
@@ -137,7 +137,7 @@ Try setting stock to three and the threshold to two. Buy one unit, check the mer
 
 ### Find nearby jobs
 
-Open `/driver` as an available driver and choose **Use my location** on HTTPS or localhost. Each job list puts the nearest known pickups first and shows straight-line distance. New immediate rides and food dispatch requests can highlight a suggestion for the nearest available driver within 10 km. Rides also require a matching vehicle. Other eligible drivers can still claim the job. Scheduled rides appear in the normal dispatch window.
+Open `/driver` as an available driver and choose **Use my location** on HTTPS or localhost. Each job list puts the nearest known pickups first and shows straight-line distance. New immediate rides and food dispatch requests can highlight a suggestion for an available driver within 10 km based on travel time, kitchen readiness and recent workload. Rides also require a matching vehicle. Other eligible drivers can still claim the job. Scheduled rides appear in the normal dispatch window.
 
 The browser requests a position every minute while the driver page is visible. The API holds it in memory for two minutes. **Stop matching** clears it immediately when connected. Active delivery location sharing is a separate control.
 
@@ -171,3 +171,34 @@ On **Express → Send a parcel**, add two to five recipients. Try Independence M
 ### Plan restocking
 
 Open **Merchant → Listings**. For each published product with tracked stock and each variant, the report uses delivered units during the past 30 days and excludes approved refunds. A product with 30 sales, four units remaining and a threshold of five shows four days of coverage and a suggested eight-unit restock. This covers the next seven days plus the threshold. A dash means there is no recent sales rate. The estimate never changes inventory automatically.
+
+## 14. Shopping and dispatch demo
+
+Apply the `MultiStoreCheckout` migration on the API host. It adds a nullable checkout reference and an index to merchant orders. Use separate browser profiles for customers, the restaurant and drivers. Use the development wallet for the walkthrough.
+
+### Compare prices with the shopping assistant
+
+Open **Home → AI shopping assistant** or `/assistant`. Try “I’m hungry”, “Under $5”, “Compare prices” and “Show more”. Choose **Start over** to clear the conversation. Try “Compare burgers” or “rice under 20,000 KHR”. Select a product for options or add a standard item directly from its card.
+
+A small Naive Bayes classifier runs in the browser for meal, dessert, drink and electronics requests. Product names, descriptions and store names help rank more specific requests. Each turn checks up to 240 recently updated partner listings. The assistant uses available standard items from open stores. It compares listed unit prices before delivery and promotions. It keeps up to six turns in the tab and requires no model key. The assistant can filter and compare products. The customer controls additions and payment.
+
+### Pay once for multiple stores
+
+1. Sign in as a customer. Add published products from two different partner storefronts to the cart. Sample restaurant menus have a separate checkout. Guests keep the single-store flow.
+2. Open **Cart**. Review each store’s items, discounts, delivery fee and total. Enter a shared address such as **House 12, Street 271**. If a restaurant has a pickup pin, also choose a delivery point. The optional note goes to all stores.
+3. Choose **Pay**. A demo wallet shortfall leaves every order, stock count and balance unchanged. Top up under **Wallet → Merchant orders** and retry.
+4. In **Orders**, find the matching payment reference on separate receipts. Cancel one pending order. Only that store’s stock and payment return. The remaining orders keep their own statuses, chats, PINs where applicable and refund controls.
+
+Multi-store checkout supports two to four different stores, up to 30 cart lines, immediate delivery, USD wallet payment and automatic promotions. Only the first store can receive a first-order discount. Manual coupon codes, reward redemption and scheduling remain in single-store checkout. The API quotes each basket at `POST /api/orders/multi/quote`, checks the confirmed totals again at `POST /api/orders/multi` and commits all reservations with one debit. The booking retry key applies to the entire purchase.
+
+### See demand and compare driver suggestions
+
+An available driver can see **Live pickup demand** at `/driver`. Administrators with order viewing access see it under **Orders**. Ride counts additionally require ride viewing access for administrators. Create pending rides or ask for a driver on accepted food orders. The map groups open pickups in roughly two-kilometre cells and refreshes every 15 seconds while visible. Switch between services or select one of the busiest areas to center the map. Restaurants without pickup coordinates count separately. Street tiles need internet access. Area counts and nearby Phnom Penh landmark names work without tiles.
+
+Enable **Use my location** on two available driver accounts before placing a new ride or requesting food dispatch. Only fresh positions within 10 km qualify. Rides also require a matching vehicle. The app estimates travel at 24 km/h for motorcycles, 17 for rickshaws and 20 for cars using direct distance. Suggestions account for kitchen readiness, unnecessary waiting and a two-minute penalty per completed job in the last hour, capped at six minutes. Other eligible drivers can still accept. Actual road traffic is outside this estimate.
+
+### Combine two deliveries
+
+Set one restaurant’s pickup to 11.563, 104.921. Place two immediate food orders with delivery points at 11.580, 104.921 and 11.585, 104.921. Accept both, request a driver for each and mark both ready. On **Driver**, look for **Two ready orders · one pickup**. Compare the estimated distance saved and combined delivery fees, then choose **Accept both deliveries**.
+
+The server considers pairs from the same restaurant in the available job list. The two destinations must be within 2 km of each other, add at most 1 km to the second customer’s direct trip and save at least 0.1 km in total. These are straight-line estimates. The claim endpoint rechecks availability before assigning both together. Confirm each pickup, follow the nearer stop first and complete each handoff using its own PIN. Each delivery has separate cash collection, tracking and issue controls. A failed handoff still requires return confirmation. Delivering or releasing just one order leaves the driver busy until the other assignment ends.

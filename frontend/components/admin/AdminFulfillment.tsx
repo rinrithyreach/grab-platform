@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useAdminT } from "@/lib/admin-i18n";
 import { money } from "@/lib/brand";
+import DemandMap from "../DemandMap";
 import { useResource } from "../Workspace";
 
 type Dispatch={id:string;businessName:string;deliveryIssue:string|null;status:string};
@@ -17,7 +18,7 @@ type Finance={
 export function DispatchPanel({manage}:{manage:boolean}){
   const {data,post,busy,notice}=useResource<Dispatch[]>("admin/dispatch",8000);
   const {a}=useAdminT();
-  return <section className="admin-panel mb-5 space-y-3 p-5">
+  return <><DemandMap /><section className="admin-panel mb-5 space-y-3 p-5">
     <h2 className="font-bold">{a("Assigned food deliveries")}</h2>{notice}
     {!data?.length && <p>{a("No records")}</p>}
     {data?.map(x=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-3" key={x.id}>
@@ -28,7 +29,7 @@ export function DispatchPanel({manage}:{manage:boolean}){
         if(reason) void post("driver-jobs/"+x.id+"/issue",{reason,returned});
       }}>{a(x.status==="OnTheWay"?"Confirm return":"Reassign driver")}</button>}
     </div>)}
-  </section>;
+  </section></>;
 }
 
 export function FeedbackPanel({manage}:{manage:boolean}){

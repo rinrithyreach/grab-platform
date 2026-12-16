@@ -106,7 +106,7 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
                 var store = await db.Merchants.FindAsync(job.MerchantId);
                 if (store == null) continue;
                 var (lat, lng) = FoodDelivery.Pickup(store);
-                await Suggest(db, job.Id, lat, lng, null);
+                await Suggest(db, job.Id, lat, lng, null, job.ReadyAt ?? job.EstimatedReadyAt);
             }
         }
         catch (Exception error)
@@ -115,9 +115,9 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
         }
     }
 
-    private async Task Suggest(GrabDbContext db, Guid jobId, double? lat, double? lng, RideVehicleType? vehicle)
+    private async Task Suggest(GrabDbContext db, Guid jobId, double? lat, double? lng, RideVehicleType? vehicle, DateTimeOffset? ready = null)
     {
-        var nearest = await matching.Nearest(db, lat, lng, vehicle);
-        if (nearest.HasValue) await hub.Clients.User(nearest.Value.ToString()).SendAsync("NearbyJob", jobId);
+        var recommended = await matching.Recommend(db, lat, lng, vehicle, ready);
+        if (recommended.HasValue) await hub.Clients.User(recommended.Value.ToString()).SendAsync("NearbyJob", jobId);
     }
 }

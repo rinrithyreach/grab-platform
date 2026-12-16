@@ -184,6 +184,9 @@ export default function PartnerCheckout() {
           </div>
           <button type="button" onClick={clearPartnerCart} className="shrink-0 text-sm text-muted hover:text-red-600">{t("cart.clear")}</button>
         </div>
+        {signedInCustomer && <Link className="mt-3 block text-sm font-semibold text-brand underline" href="/assistant">
+          {pick("Add another store · Pay together by wallet", "បន្ថែមហាងមួយទៀត · ទូទាត់រួមតាមកាបូបលុយ")}
+        </Link>}
         <ul className="card mt-4 divide-y divide-border">
           {cart.lines.map((l) => (
             <li key={l.listingId} className="flex items-center gap-3 p-4">

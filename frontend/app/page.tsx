@@ -78,6 +78,16 @@ export default function Home() {
 
       {/* Search everything, right under the services */}
       <GlobalSearch className="mx-auto mt-6 max-w-6xl px-4" />
+      <div className="mx-auto mt-3 max-w-6xl px-4">
+        <Link href="/assistant" className="flex items-center gap-3 rounded-2xl bg-brand-soft px-4 py-3 hover:shadow-sm">
+          <Icon name="bag" className="h-6 w-6 shrink-0 text-brand" />
+          <span className="flex-1">
+            <strong className="block text-sm">{pick("AI shopping assistant", "ជំនួយការទិញទំនិញ AI")}</strong>
+            <span className="text-xs text-muted">{pick("Compare prices and find products within your budget.", "ប្រៀបធៀបតម្លៃ និងរកផលិតផលតាមថវិកា។")}</span>
+          </span>
+          <Icon name="arrow" className="h-5 w-5 shrink-0 text-brand" />
+        </Link>
+      </div>
 
       {/* Jump back in (signed-in customers) */}
       {signedInCustomer && (

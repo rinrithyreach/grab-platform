@@ -23,6 +23,17 @@ public record OrderStatusRequest([property: JsonRequired] [EnumDataType(typeof(M
 
 public record DeliveryConfirmation([StringLength(6)] string? DeliveryPin);
 
+public record StoreBasket([property: JsonRequired] Guid MerchantId,
+    [Required, MinLength(1), MaxLength(OrderLimits.MaxLines)] List<OrderItemRequest> Items,
+    [Range(0, 100000000)] decimal? ExpectedTotal = null);
+
+public record MultiCheckoutRequest([Required, MinLength(2), MaxLength(4)] List<StoreBasket> Stores,
+    [StringLength(300)] string? DeliveryAddress = null, [StringLength(500)] string? Note = null,
+    [Range(-90, 90)] double? DeliveryLatitude = null, [Range(-180, 180)] double? DeliveryLongitude = null);
+
+public record StoreQuote(Guid MerchantId, string MerchantName, List<MerchantOrderItemDto> Items,
+    decimal Subtotal, decimal Discount, decimal DeliveryFee, decimal Total, double? DistanceKm);
+
 public record GuestOrderRequest([Required] PlaceOrderRequest Order,
     [Required, StringLength(120, MinimumLength = 2)] string ContactName,
     [Required, StringLength(30)] string ContactPhone);
@@ -42,7 +53,7 @@ public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, Me
     string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0,
     double? DistanceKm = null, DateTimeOffset? EstimatedReadyAt = null, DateTimeOffset? ReadyAt = null,
     DateTimeOffset? EstimatedDeliveryAt = null, string? DeliveryPin = null, bool RequiresPin = false, bool Expired = false,
-    double? DeliveryLatitude = null, double? DeliveryLongitude = null);
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null, Guid? CheckoutId = null);
 
 public static class OrderLimits
 {

@@ -33,10 +33,11 @@ async function setup(t) {
   const { createRoot } = await import("react-dom/client"); const root = createRoot(document.getElementById("root"));
   t.after(async () => { await act(async () => root.unmount()); dom.window.close(); Object.assign(globalThis, previous); });
   const controls = await component("../components/PartnerCartControls.tsx", {
+    "@/lib/auth": data('export const useAuth = () => ({user: globalThis.__foodTest.user});'),
     "next/navigation": data('export const useRouter = () => ({ push() {} });'),
     "next/link": link, "@/lib/brand": data('export const money = n => `$${n.toFixed(2)}`;'), "@/lib/i18n": i18n, "@/lib/merchant-content": merchantContent,
     "@/lib/cart": data('export const addPartnerItem = (...args) => globalThis.__foodTest.libs.cart.addPartnerItem(...args);'),
-    "@/lib/partner-cart": data('export const MAX_PARTNER_QTY = 50; export const usePartnerCart = () => globalThis.__foodTest.libs["partner-cart"].usePartnerCart(); export const partnerTotals = cart => globalThis.__foodTest.libs["partner-cart"].partnerTotals(cart); export const setPartnerQty = (...args) => globalThis.__foodTest.libs["partner-cart"].setPartnerQty(...args);'),
+    "@/lib/partner-cart": data('export const MAX_PARTNER_QTY = 50; export const partnerGroups = cart => globalThis.__foodTest.libs["partner-cart"].partnerGroups(cart); export const usePartnerCart = () => globalThis.__foodTest.libs["partner-cart"].usePartnerCart(); export const partnerTotals = cart => globalThis.__foodTest.libs["partner-cart"].partnerTotals(cart); export const setPartnerQty = (...args) => globalThis.__foodTest.libs["partner-cart"].setPartnerQty(...args);'),
     "@/lib/dialog": data('export const askReplaceCart = () => async name => window.confirm(name); export const withReplaceConfirm = async (run, ask) => { let asked = null; const first = run(name => { asked ??= name; return false; }); if (asked === null) return first; return (await ask(asked)) ? run(() => true) : first; };'),
     "@/lib/toast": data('export const toast = text => globalThis.__foodTest.toasts.push(text);'), "./Icon": data('export default () => null;'),
   });
@@ -57,7 +58,19 @@ test("GrabFood detail quantity controls add the selected quantity and enforce th
   assert.equal(libs["partner-cart"].partnerCart().lines[0].qty, 50); assert.equal(document.querySelector(".food-add-button").disabled, true);
 });
 
-test("the food detail respects replacing another restaurant's cart", async t => {
+test("signed-in customers keep an existing restaurant when adding from a second one", async t => {
+  const { root, dom, libs, controls } = await setup(t);
+  globalThis.__foodTest.user = { role: "Customer" };
+  libs["partner-cart"].putPartnerItem({ ...food, id: "other", merchant: { id: "other-store", businessName: "Other restaurant" } });
+  dom.window.confirm = () => assert.fail("A second partner should join the existing checkout");
+  await act(async () => root.render(createElement((await import(controls)).PartnerProductPurchase, { offer: food })));
+  await act(async () => document.querySelector(".food-add-button").click());
+  const basket = libs["partner-cart"];
+  assert.deepEqual(basket.partnerGroups(basket.partnerCart()).map(x => x.merchantId), ["other-store", food.merchant.id]);
+  assert.ok(document.querySelector(".food-added-note").textContent.includes("1 in cart"));
+});
+
+test("guest food details respect replacing another restaurant's cart", async t => {
   const { root, dom, libs, controls } = await setup(t);
   libs["partner-cart"].putPartnerItem({ ...food, id: "other", merchant: { id: "other-store", businessName: "Other restaurant" } });
   dom.window.confirm = () => false;

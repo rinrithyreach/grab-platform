@@ -252,6 +252,7 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<MerchantOrder>().Property(x => x.Total).HasPrecision(12, 2);
         b.Entity<MerchantOrder>().Property(x => x.Version).IsRowVersion();
         b.Entity<MerchantOrder>().HasIndex(x => new { x.CustomerId, x.CreatedAt });
+        b.Entity<MerchantOrder>().HasIndex(x => x.CheckoutId).HasFilter("[CheckoutId] IS NOT NULL");
         b.Entity<MerchantOrder>().HasIndex(x => new { x.MerchantId, x.Status });
         b.Entity<MerchantOrder>().ToTable(t => t.HasCheckConstraint("CK_MerchantOrders_Total", "[Subtotal] > 0 AND [Discount] >= 0 AND [CodeDiscount] >= 0 AND [Subtotal] >= [Discount] + [CodeDiscount] AND [DeliveryFee] >= 0 AND [Total] = [Subtotal] - [Discount] - [CodeDiscount] + [DeliveryFee]"));
         b.Entity<MerchantOrderItem>().HasOne<MerchantListing>().WithMany().HasForeignKey(x => x.ListingId).OnDelete(DeleteBehavior.Restrict);

@@ -1,5 +1,6 @@
 "use client";
 
+import DemandMap from "@/components/DemandMap";
 import NearbyMatching from "@/components/NearbyMatching";
 import ScheduledPickup from "@/components/ScheduledPickup";
 import { useNow } from "@/lib/clock";
@@ -19,12 +20,12 @@ import RideLocationSharing from "@/components/RideLocationSharing";
 export default function DriverPage() {
   const { user, ready } = useAuth();
   const { t, pick } = useT();
-  return <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
+  return <div className="mx-auto max-w-3xl space-y-5 px-4 py-8">
     <Link className="text-brand" href="/profile">← {t("profile.title")}</Link>
     <h1 className="text-3xl font-bold">{t("jobs.title")}</h1>
     {!ready ? t("common.loading") : user?.role === "Driver" ? <Jobs key={user.id} /> :
       <p>{pick("Sign in with a driver account.","សូមចូលដោយគណនីអ្នកបើកបរ។")} <Link href="/login" className="underline">{t("nav.login")}</Link></p>}
-  </main>;
+  </div>;
 }
 
 function Jobs() {
@@ -52,6 +53,7 @@ function Jobs() {
     return km == null ? null : <p className="text-sm font-semibold" role="status">
       {suggestion === id && <span className="mr-2 rounded-full bg-brand-soft px-2 py-1 text-brand">{pick("Suggested for you", "ណែនាំសម្រាប់អ្នក")}</span>}
       {km.toFixed(2)} {pick("km to pickup", "គីឡូម៉ែត្រទៅកន្លែងទទួល")}
+      {data?.pickupMinutes?.[id] && <span className="text-muted"> · ≈ {data.pickupMinutes[id]} {pick("min", "នាទី")}</span>}
     </p>;
   }
   async function act(change: () => Promise<unknown>) {
@@ -70,7 +72,30 @@ function Jobs() {
         <p className="text-3xl font-bold text-brand">{money(data.rideTotal+data.foodTotal)}</p>
         <p className="mt-2 text-sm">GrabRide {money(data.rideTotal)} · GrabFood {money(data.foodTotal)}</p>
       </section>
-      {data.isAvailable && <NearbyMatching />}
+      {data.isAvailable && <>
+        <NearbyMatching />
+        <DemandMap />
+        {data.batches?.map(pair => {
+          const first = data.food.find(o => o.id === pair.firstId);
+          const second = data.food.find(o => o.id === pair.secondId);
+          if (!first || !second) return null;
+          return <section key={pair.firstId} className="space-y-3 rounded-2xl border border-brand bg-brand-soft p-5">
+            <p className="text-sm font-bold text-brand">{pick("Two ready orders · one pickup", "ពីរការបញ្ជាទិញ · ទទួលតែម្តង")}</p>
+            <h3 className="text-lg font-bold">{first.merchant} · {money(pair.earnings)}</h3>
+            <p className="text-sm">{first.pickup} · #{first.id.slice(0, 8)} → #{second.id.slice(0, 8)}</p>
+            <p className="text-sm">{pick(`Saves about ${pair.savedKm} km compared with separate trips. Extra distance to the second customer is ${pair.extraKm} km.`,
+              `ចំណេញប្រហែល ${pair.savedKm} គីឡូម៉ែត្រ។ ផ្លូវបន្ថែមទៅអតិថិជនទីពីរ ${pair.extraKm} គីឡូម៉ែត្រ។`)}</p>
+            <button type="button" className="btn-primary" disabled={busy}
+              onClick={() => act(() => api.post("driver-jobs/batch", { firstId: pair.firstId, secondId: pair.secondId }))}>
+              {pick("Accept both deliveries", "ទទួលការដឹកទាំងពីរ")}
+            </button>
+          </section>;
+        })}
+      </>}
+      {data.food.length > 1 && !data.isAvailable && <p className="rounded-xl bg-brand-soft p-4 text-sm font-semibold">
+        {pick("Confirm both pickups before leaving. Follow the suggested stop order and check each delivery PIN separately.",
+          "បញ្ជាក់ការទទួលទាំងពីរមុនចាកចេញ។ ដឹកតាមលំដាប់ និងពិនិត្យលេខកូដនីមួយៗ។")}
+      </p>}
       <h2 className="text-lg font-bold">{data.vehicleType} · {data.isAvailable ? pick("Available jobs","ការងារដែលអាចទទួលបាន") : pick("Current assignment","ការងារបច្ចុប្បន្ន")}</h2>
       {!data.food.length && !data.rides.length && <p className="card p-5">{pick("No jobs right now. This list refreshes automatically.","មិនមានការងារឥឡូវនេះ។ បញ្ជីនេះធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ។")}</p>}
       {data.rides.map(r => <article key={r.id} className="card space-y-3 p-5">
@@ -86,8 +111,9 @@ function Jobs() {
           {r.status === "Accepted" && <button className="btn-outline" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,"Cancelled"))}>{t("rides.cancel")}</button>}
         </div>
       </article>)}
-      {data.food.map(o => <article key={o.id} className="card space-y-3 p-5">
+      {data.food.map((o, index) => <article key={o.id} className="card space-y-3 p-5">
         <p className="font-bold text-brand">GrabFood · {o.merchant} · {money(o.deliveryFee)}</p>
+        <p className="text-xs font-semibold text-muted">{o.assigned && data.food.length > 1 && pick(`Stop ${index + 1} · `, `ទីតាំង ${index + 1} · `)}#{o.id.slice(0, 8)}</p>
         {distance(o.id)}
         <p>{o.pickup}{o.assigned && <> → {o.address} {o.phone && <a className="text-brand underline" href={`tel:${o.phone}`}>{o.phone}</a>}</>}</p>
         <FoodProgress order={o} />

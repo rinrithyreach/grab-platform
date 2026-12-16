@@ -4,6 +4,10 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
+## Shopping assistant, multi-store checkout and dispatch
+
+Try [the five-feature demo](OPERATIONS.md#14-shopping-and-dispatch-demo). Compare prices in **Home → AI shopping assistant**, pay for up to four partner stores together and follow each delivery in **Orders**. On **Driver**, check live pickup demand, get a job suggestion or take two ready orders from the same restaurant. **Admin → Orders** shows the demand map above assigned deliveries.
+
 ## Group lunches, parcel routes and restocking
 
 Open **Food → Group orders** to invite friends to an order and split the bill. Try the route suggestion on **Express → Send a parcel** and the seven-day forecast under **Merchant → Listings**. The [walkthrough](OPERATIONS.md#13-group-lunch-parcel-routes-and-restocking) includes a two-account demo.
@@ -22,7 +26,7 @@ See the [feature and setup guide](OPERATIONS.md) for search, order filters, pass
 
 Phases 6–10 add booking retries, dispatch recovery, parcel cash collection and returns, product variants, galleries, scheduling, settlement reports, payout requests, booking chat, browser alerts and loyalty rewards. See [the operations guide](OPERATIONS.md#6-booking-retries-and-dispatch-problems) for the demonstration sequence and provider settings.
 
-Apply `dotnet ef database update --project backend` through `FoodGroups` on the API host. Run `npm ci` in `frontend` for the SignalR client, then restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
+Apply `dotnet ef database update --project backend` through `MultiStoreCheckout` on the API host. Run `npm ci` in `frontend` for the SignalR client, then restart the services. The `PlatformOperations` migration preserves existing merchants. An administrator must approve newly registered merchants before they can publish or accept work. Use the development demo wallet for the class walkthrough.
 
 ## Try the new features
 

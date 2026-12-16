@@ -5,8 +5,7 @@
  * Signed-in carts sync through account data. The order API re-prices
  * every line from the database at checkout. Titles/prices here are only for display.
  *
- * Use lib/cart.ts `addPartnerItem` to add items: it keeps "one store per cart"
- * across both the food cart and this one.
+ * Single-store snapshots keep their original shape. Mixed carts carry a merchant per line.
  */
 import { useSyncExternalStore } from "react";
 import { DELIVERY_FEE } from "./brand";
@@ -15,13 +14,14 @@ import { createLocalStore } from "./local-store";
 export const MAX_PARTNER_QTY = 50;
 export const MAX_PARTNER_LINES = 30;
 
-export interface PartnerLine { listingId: string; title: string; price: number; imageUrl: string; qty: number; stock?: number | null }
+export interface PartnerLine { merchantId?: string; merchantName?: string; listingId: string; title: string; price: number; imageUrl: string; qty: number; stock?: number | null }
 export interface PartnerCart { merchantId: string | null; merchantName: string; lines: PartnerLine[] }
 /** The fields of a storefront listing the cart needs. */
 export interface PartnerOffer { addOns?: { id: string; name: string; price: number; group?: string | null }[]; choices?: { id:string; name:string; price:number; stock:number }[]; id: string; title: string; price: number; imageUrl: string; stock?: number | null; merchant: { id: string; businessName: string } }
 
 const EMPTY: PartnerCart = { merchantId: null, merchantName: "", lines: [] };
 const validLine = (l: PartnerLine) => !!l && typeof l.listingId === "string" && typeof l.title === "string"
+  && (l.merchantId === undefined || (typeof l.merchantId === "string" && typeof l.merchantName === "string"))
   && typeof l.imageUrl === "string" && Number.isFinite(l.price) && l.price > 0
   && Number.isSafeInteger(l.qty) && l.qty > 0 && l.qty <= MAX_PARTNER_QTY;
 const store = createLocalStore<PartnerCart>("grab-partner-cart-v1", EMPTY, (value): value is PartnerCart => {
@@ -35,11 +35,35 @@ export const partnerCart = () => store.get();
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
+export function partnerGroups(cart: PartnerCart) {
+  const groups = new Map<string, { merchantId: string; merchantName: string; lines: PartnerLine[] }>();
+  for (const line of cart.lines) {
+    const id = line.merchantId ?? cart.merchantId;
+    if (!id) continue;
+    const group = groups.get(id) ?? { merchantId: id, merchantName: line.merchantName ?? cart.merchantName, lines: [] };
+    group.lines.push(line);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
+function regroup(cart: PartnerCart): PartnerCart {
+  const groups = partnerGroups(cart);
+  if (!groups.length) return EMPTY;
+  if (groups.length === 1) return { ...groups[0], lines: cart.lines.map(line => {
+    const value = { ...line };
+    delete value.merchantId;
+    delete value.merchantName;
+    return value;
+  }) };
+  return { merchantId: groups[0].merchantId, merchantName: groups.map(g => g.merchantName).join(" · "), lines: cart.lines };
+}
+
 /** Item count and money totals. Checkout replaces the default fee with the server quote for the selected point. */
 export function partnerTotals(cart: PartnerCart) {
   const count = cart.lines.reduce((n, l) => n + l.qty, 0);
   const subtotal = round(cart.lines.reduce((sum, l) => sum + l.price * l.qty, 0));
-  const deliveryFee = cart.lines.length ? DELIVERY_FEE : 0;
+  const deliveryFee = partnerGroups(cart).length * DELIVERY_FEE;
   return { count, subtotal, deliveryFee, total: round(subtotal + deliveryFee) };
 }
 
@@ -55,18 +79,25 @@ function reserved(cart: PartnerCart, key: string) {
   return cart.lines.reduce((total, line) => total + (line.listingId.split("+")[0] === product ? line.qty : 0), 0);
 }
 
-/** Adds without asking. Starts a new cart if the item is from another merchant. Returns false when a limit is reached. */
-export function putPartnerItem(offer: PartnerOffer, qty = 1) {
+/** Signed-in customers can combine up to four stores. */
+export function putPartnerItem(offer: PartnerOffer, qty = 1, multi = false) {
   if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isFinite(offer.price) || !(offer.price > 0)) return false;
   const current = store.get();
-  const cart = current.merchantId === offer.merchant.id ? current : EMPTY;
+  const cart = multi || current.merchantId === offer.merchant.id ? current : EMPTY;
+  const groups = partnerGroups(cart);
+  const addingStore = !groups.some(g => g.merchantId === offer.merchant.id);
+  if (addingStore && groups.length >= 4) return false;
+  const mixed = groups.length > 1 || (groups.length === 1 && addingStore);
   const existing = cart.lines.find((l) => l.listingId === offer.id);
   if (reserved(cart, offer.id) + qty > Math.min(offer.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY) || (!existing && cart.lines.length >= MAX_PARTNER_LINES)) return false;
-  const line = { listingId: offer.id, title: offer.title, price: offer.price, imageUrl: offer.imageUrl, stock: offer.stock };
+  const line = { listingId: offer.id, title: offer.title, price: offer.price, imageUrl: offer.imageUrl, stock: offer.stock,
+    ...(mixed && { merchantId: offer.merchant.id, merchantName: offer.merchant.businessName }) };
   const lines = existing
     ? cart.lines.map((l) => (l.listingId === offer.id ? { ...l, ...line, qty: l.qty + qty } : l))
     : [...cart.lines, { ...line, qty }];
-  store.set({ merchantId: offer.merchant.id, merchantName: offer.merchant.businessName, lines });
+  store.set(mixed ? regroup({ ...cart, lines: lines.map(l => l.merchantId ? l :
+    { ...l, merchantId: cart.merchantId!, merchantName: cart.merchantName }) }) :
+    { merchantId: offer.merchant.id, merchantName: offer.merchant.businessName, lines });
   return true;
 }
 
@@ -77,7 +108,7 @@ export function setPartnerQty(listingId: string, qty: number) {
   const current = cart.lines.find(l => l.listingId === listingId);
   if (current && qty > current.qty && reserved(cart, listingId) + qty - current.qty > Math.min(current.stock ?? MAX_PARTNER_QTY, MAX_PARTNER_QTY)) return;
   const lines = cart.lines.map((l) => (l.listingId === listingId ? { ...l, qty } : l)).filter((l) => l.qty > 0);
-  store.set(lines.length ? { ...cart, lines } : EMPTY);
+  store.set(regroup({ ...cart, lines }));
 }
 
 export function clearPartnerCart() {
@@ -95,7 +126,7 @@ export function clearSubmittedPartnerCart(submitted: PartnerCart) {
  */
 export function refreshPartnerCart(merchantId: string, merchantName: string, listings: Omit<PartnerOffer, "merchant">[]) {
   const cart = store.get();
-  if (cart.merchantId !== merchantId || !cart.lines.length) return 0;
+  if (cart.merchantId !== merchantId || !cart.lines.length || partnerGroups(cart).length > 1) return 0;
   const byId = new Map(listings.map((l) => [l.id, l]));
   for (const item of listings) for (const option of item.choices ?? []) {
     const id = item.id + ":" + option.id;

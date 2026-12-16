@@ -867,6 +867,9 @@ namespace Grab.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CheckoutId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<decimal>("CodeDiscount")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
@@ -1007,6 +1010,9 @@ namespace Grab.Api.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CheckoutId")
+                        .HasFilter("[CheckoutId] IS NOT NULL");
 
                     b.HasIndex("DriverId");
 

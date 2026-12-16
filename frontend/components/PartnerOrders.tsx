@@ -28,7 +28,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
   orders: MerchantOrder[]; error: boolean; placed: string | null; onChanged: (order: MerchantOrder) => void;
   onCancel?: (id: string) => Promise<MerchantOrder>;
 }) {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const { t, lang, dateLocale, pick } = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
     const ask = askReplaceCart(t);
     for (const [index, item] of order.items.entries()) {
       const offer = { id: (item.choiceId ? item.listingId+":"+item.choiceId : item.listingId) + (item.addOns ?? []).map(a => "+" + a.id).sort().join(""), title: item.title, price: item.unitPrice, imageUrl: "", merchant: { id: order.merchantId, businessName: order.merchantName } };
-      const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, item.quantity), ask);
+      const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, item.quantity, user?.role === "Customer"), ask);
       if (result === "declined" && index === 0) return;
       if (result === "limit") { toast(t("partner.limit"), "error"); break; }
     }
@@ -63,7 +63,9 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
         <p className="text-xs text-muted">{t("orders.live")}</p>
       </div>
       {error && <p role="status" className="mt-3 text-sm text-muted">{t("orders.loadError")}</p>}
-      {placedOrder && <p className="mt-3 rounded-xl bg-brand-soft p-4 font-medium text-brand">{t("orders.partnerPlaced", { store: placedOrder.merchantName })}</p>}
+      {placedOrder && <p className="mt-3 rounded-xl bg-brand-soft p-4 font-medium text-brand">{placedOrder.checkoutId
+        ? pick("Your payment went through. Track each store’s delivery separately below.", "ការទូទាត់បានជោគជ័យ។ តាមដានការដឹករបស់ហាងនីមួយៗខាងក្រោម។")
+        : t("orders.partnerPlaced", { store: placedOrder.merchantName })}</p>}
       <div className="mt-3 space-y-4">
         {orders.map((o) => {
           const step = STEPS.findIndex((s) => s.status === o.status);
@@ -73,6 +75,7 @@ export function PartnerOrderList({ orders, error, placed, onChanged, onCancel }:
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <Link href={`/partners/${o.merchantId}`} className="font-semibold hover:text-brand">{o.merchantName}</Link>
+                  {o.checkoutId && <p className="text-xs font-semibold text-brand">{pick("Multi-store payment", "ការទូទាត់ច្រើនហាង")} · #{o.checkoutId.slice(0, 8)}</p>}
                   {o.scheduledFor && <p className="font-semibold text-brand">{pick("Scheduled","បានកំណត់ពេល")} · {new Date(o.scheduledFor).toLocaleString(dateLocale,{ timeZone:"Asia/Phnom_Penh" })}</p>}
                   <p className="text-sm text-muted">#{o.id.slice(0, 8).toUpperCase()} · {new Date(o.createdAt).toLocaleString(dateLocale)}</p>
                 </div>

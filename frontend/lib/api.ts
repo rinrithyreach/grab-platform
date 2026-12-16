@@ -108,11 +108,17 @@ export interface PlaceOrderRequest {
 }
 export interface OrderQuote { distanceKm?: number | null; etaMinutes?: number | null; subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
 export interface MerchantOrderItem { addOns?: ProductAddOn[]; choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
+export interface MultiCheckout {
+  stores: Pick<PlaceOrderRequest, "merchantId" | "items" | "expectedTotal">[];
+  deliveryLatitude?: number; deliveryLongitude?: number; deliveryAddress?: string; note?: string;
+}
+export type StoreQuote = Pick<MerchantOrder, "merchantId" | "merchantName" | "subtotal" | "items" | "discount" | "deliveryFee" | "total" | "distanceKm">;
 export interface FoodProgress {
   estimatedReadyAt?: string | null; readyAt?: string | null; estimatedDeliveryAt?: string | null;
   requiresPin?: boolean; distanceKm?: number | null; expired?: boolean;
 }
 export interface MerchantOrder extends FoodProgress {
+  checkoutId?: string | null;
   deliveryPin?: string | null; deliveryLatitude?: number | null; deliveryLongitude?: number | null;
   scheduledFor?: string | null; deliveryIssue?: string | null; pointsSpent?: number;
   driverRequested?: boolean; driverId?: string | null; driverLocation?: RideDriverLocation | null;
@@ -189,6 +195,8 @@ export type QueueKind = "merchants" | "support" | "refunds";
 export interface DailyReport { date: string; bookings: number; completed: number; food: number; shop: number; rides: number; parcels: number; refunds: number }
 export interface SupportTicket { id: string; subject: string; message: string; reply: string | null; createdAt: string }
 export interface DriverJobs {
+  batches?: { firstId: string; secondId: string; extraKm: number; savedKm: number; earnings: number }[];
+  pickupMinutes?: Record<string, number>;
   pickupKm?: Record<string, number>;
   rider: { rideId: string; name: string; phone: string } | null;
   rides: Ride[]; rideTotal: number; foodTotal: number; isAvailable: boolean; vehicleType: string;
@@ -265,7 +273,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     const version = sessionVersion;
     const timeout = AbortSignal.timeout(12000);
     const multipart = typeof FormData !== "undefined" && body instanceof FormData;
-    const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|deliveries|wallet\/topups)$/.test(path)
+    const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|orders\/multi|deliveries|wallet\/topups)$/.test(path)
       ? await submission(path,body,authenticated ? session?.user.id ?? "anon" : "guest") : null;
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
       method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store", credentials: "omit",
@@ -423,6 +431,8 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
       const data = await request<MerchantStorefront>(`/api/merchants/${encodeURIComponent(id)}`, "GET", undefined, signal);
       return { ...data, listings: data.listings.map(withImage) };
     },
+    quoteMulti: (body: MultiCheckout, signal: AbortSignal) => request<StoreQuote[]>("/api/orders/multi/quote", "POST", body, signal),
+    placeMulti: (body: MultiCheckout) => request<MerchantOrder[]>("/api/orders/multi", "POST", body),
     placeOrder: (body: PlaceOrderRequest) => request<MerchantOrder>("/api/orders", "POST", body),
     quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
     placeGuestOrder: (body: { order: PlaceOrderRequest; contactName: string; contactPhone: string }) => request<{ order: MerchantOrder; accessToken: string }>("/api/orders/guest", "POST", body, undefined, false),
