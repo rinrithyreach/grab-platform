@@ -25,6 +25,7 @@ const QUICK_LINKS: { href: string; icon: IconName; label: [string, string] }[] =
   { href: "/rides", icon: "car", label: ["Rides", "ការជិះ"] },
   { href: "/orders", icon: "receipt", label: ["Orders", "ការបញ្ជាទិញ"] },
   { href: "/deliveries", icon: "truck", label: ["Deliveries", "ការដឹក"] },
+  { href: "/plus", icon: "star", label: ["More services", "សេវាបន្ថែម"] },
   { href: "/wallet", icon: "wallet", label: ["Wallet", "កាបូបលុយ"] },
 ];
 

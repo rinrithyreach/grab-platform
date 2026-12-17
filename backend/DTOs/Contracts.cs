@@ -11,6 +11,7 @@ public record LoginRequest([Required, StringLength(30)] string PhoneNumber, [Req
 public record UpdateProfileRequest([Required, StringLength(120, MinimumLength = 2)] string FullName);
 public record UserDto(Guid Id, string FullName, string PhoneNumber, Role Role, string? AvatarUrl = null);
 public record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, UserDto User);
+public record RideWaypoint(string Name, double Lat, double Lng, bool Visited = false);
 public record BookRideRequest(
     [Required, StringLength(300, MinimumLength = 2)] string PickupLocation,
     [Required, StringLength(300, MinimumLength = 2)] string Destination,
@@ -19,14 +20,14 @@ public record BookRideRequest(
     [property: JsonRequired] [Range(-90, 90)] double DestinationLatitude,
     [property: JsonRequired] [Range(-180, 180)] double DestinationLongitude,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    [EnumDataType(typeof(RideVehicleType))] RideVehicleType VehicleType = RideVehicleType.Motorcycle, DateTimeOffset? ScheduledFor = null);
+    [EnumDataType(typeof(RideVehicleType))] RideVehicleType VehicleType = RideVehicleType.Motorcycle, DateTimeOffset? ScheduledFor = null, bool VerifyPickup = false);
 /// <summary>Book without an account: the driver needs a name and a phone number to reach the rider.</summary>
 public record GuestRideRequest([Required] BookRideRequest Ride,
     [Required, StringLength(120, MinimumLength = 2)] string ContactName,
     [Required, StringLength(30)] string ContactPhone);
 /// <summary>The access token is shown once; it is needed to track or cancel the guest ride.</summary>
 public record GuestRideResponse(RideDto Ride, string AccessToken);
-public record StatusRequest([EnumDataType(typeof(RideStatus))] RideStatus Status);
+public record StatusRequest([EnumDataType(typeof(RideStatus))] RideStatus Status, [StringLength(6)] string? Pin = null);
 public record RideLocationRequest(
     [property: JsonRequired] [Range(-90, 90)] double Latitude,
     [property: JsonRequired] [Range(-180, 180)] double Longitude,
@@ -40,7 +41,7 @@ public record ReviewRequest(Guid RideId, [Range(1, 5)] int Rating, [StringLength
 public record RideDto(Guid Id, Guid? CustomerId, Guid? DriverId, string PickupLocation, string Destination,
     double PickupLatitude, double PickupLongitude, double DestinationLatitude, double DestinationLongitude,
     decimal Fare, string PricingMode, RideStatus Status, DateTimeOffset CreatedAt, DateTimeOffset? CompletedAt,
-    Guid? MerchantId, string? MerchantName, RideDriverLocationDto? DriverLocation, RideVehicleType VehicleType, bool Reviewed = false, bool Expired = false, DateTimeOffset? ScheduledFor = null);
+    Guid? MerchantId, string? MerchantName, RideDriverLocationDto? DriverLocation, RideVehicleType VehicleType, bool Reviewed = false, bool Expired = false, DateTimeOffset? ScheduledFor = null, bool NeedsPin = false, string? Waypoints = null, bool Shared = false, RideWaypoint? NextStop = null, string? PickupPin = null);
 public record DriverDto(Guid Id, string FullName, string VehicleType, string? VehiclePlate, bool IsAvailable,
     double? CurrentLatitude, double? CurrentLongitude);
 public record PaymentDto(Guid Id, Guid RideId, decimal Amount, string PaymentMethod, string Status, DateTimeOffset CreatedAt);
@@ -50,12 +51,19 @@ public static class Mapping
 {
     public static UserDto Dto(this User u) => new(u.Id, u.FullName, u.PhoneNumber, u.Role,
         u.ProfilePhoto is { } photo ? $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Data)}" : null);
-    public static RideDto Dto(this Ride r) => new(r.Id, r.CustomerId, r.DriverId, r.PickupLocation, r.Destination,
+    internal static List<RideWaypoint> Stops(this Ride r) =>
+        r.Waypoints == null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<RideWaypoint>>(r.Waypoints)!;
+    public static RideDto Dto(this Ride r)
+    {
+        var stops = r.Stops();
+        return new(r.Id, r.CustomerId, r.DriverId, r.PickupLocation, r.Destination,
         r.PickupLatitude, r.PickupLongitude, r.DestinationLatitude, r.DestinationLongitude,
         r.Fare, r.DistancePriced ? "VehicleDistanceUSD" : "DevelopmentMockFlatFareUSD", r.Status, r.CreatedAt, r.CompletedAt, r.MerchantId, r.Merchant?.BusinessName,
         r.Status is RideStatus.Accepted or RideStatus.InProgress && r.DriverLatitude is double lat
             && r.DriverLongitude is double lng && r.DriverLocationUpdatedAt is DateTimeOffset updated
-            ? new(lat, lng, r.DriverLocationAccuracy, updated) : null, r.VehicleType, Expired: r.Expired, ScheduledFor: r.ScheduledFor);
+            ? new(lat, lng, r.DriverLocationAccuracy, updated) : null, r.VehicleType, Expired: r.Expired, ScheduledFor: r.ScheduledFor, NeedsPin: r.StartPin != null, Waypoints: stops.Count==0 ? null : string.Join(" → ",stops.Select(s=>s.Name)),
+        Shared: r.CoRiderId!=null, NextStop: stops.FirstOrDefault(s=>!s.Visited));
+    }
     public static PaymentDto Dto(this Payment p) => new(p.Id, p.RideId, p.Amount, p.PaymentMethod, p.Status, p.CreatedAt);
     public static ReviewDto Dto(this Review r) => new(r.Id, r.RideId, r.DriverId, r.Rating, r.Comment);
 }

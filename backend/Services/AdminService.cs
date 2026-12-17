@@ -151,7 +151,7 @@ public class AdminService(GrabDbContext db, IRideService rides, OrderService ord
             ActiveDeliveries = await db.ParcelDeliveries.CountAsync(x => x.Status != ParcelDeliveryStatus.Delivered && x.Status != ParcelDeliveryStatus.Failed && x.Status != ParcelDeliveryStatus.Cancelled, ct),
             SimulatedPayments = await db.Payments.SumAsync(x => (decimal?)x.Amount, ct) ?? 0,
             CompletedOrderValue = await db.MerchantOrders.Where(x => x.Status == MerchantOrderStatus.Delivered
-                && (x.Refund == null || x.Refund.Status != "Approved")).SumAsync(x => (decimal?)x.Total, ct) ?? 0,
+                ).SumAsync(x => (decimal?)(x.Total - (x.Refund != null && x.Refund.Status=="Approved" ? x.Refund.Amount ?? x.Total : 0)), ct) ?? 0,
             Activity = Enumerable.Range(0, 7).Select(i => { var date = today.AddDays(i - 6); return new {
                 Date = date.ToString("yyyy-MM-dd"),
                 Rides = recentRides.Count(d => d.ToOffset(TimeSpan.FromHours(7)).Date == date),

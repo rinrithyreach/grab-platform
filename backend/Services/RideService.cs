@@ -144,7 +144,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             RideVehicleType.Rickshaw => (1.25m, 0.55m),
             _ => (2m, 0.85m)
         };
-        return new Ride { ScheduledFor = r.ScheduledFor, CustomerId = customerId, PickupLocation = r.PickupLocation.Trim(), Destination = r.Destination.Trim(),
+        return new Ride { StartPin = customerId.HasValue && r.VerifyPickup ? FoodDelivery.NewPin() : null, ScheduledFor = r.ScheduledFor, CustomerId = customerId, PickupLocation = r.PickupLocation.Trim(), Destination = r.Destination.Trim(),
             PickupLatitude = r.PickupLatitude, PickupLongitude = r.PickupLongitude,
             DestinationLatitude = r.DestinationLatitude, DestinationLongitude = r.DestinationLongitude,
             DistancePriced = true, Fare = decimal.Round(start + rate * km, 2, MidpointRounding.AwayFromZero), VehicleType = r.VehicleType };
@@ -171,7 +171,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         var reviewed = await db.Reviews.Where(x => x.CustomerId == userId && ids.Contains(x.RideId)).Select(x => x.RideId)
             .Concat(db.MerchantFeedback.Where(x => x.CustomerId == userId && x.RideId.HasValue && ids.Contains(x.RideId.Value)).Select(x => x.RideId!.Value))
             .ToListAsync(ct);
-        return rides.Select(x => x.Dto() with { Reviewed = reviewed.Contains(x.Id) }).ToList();
+        return rides.Select(x => x.Dto() with { Reviewed = reviewed.Contains(x.Id), PickupPin = x.Status==RideStatus.Accepted ? x.StartPin : null }).ToList();
     }
     public async Task<RideDto> Get(Guid userId, Role role, Guid id, CancellationToken ct)
     {
@@ -187,9 +187,9 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
                 : await db.Reviews.AnyAsync(r => r.RideId == id && r.CustomerId == userId, ct);
             return ride.Dto() with { Reviewed = reviewed };
         }
-        return ride.Dto();
+        return ride.Dto() with { PickupPin = role==Role.Customer && ride.Status==RideStatus.Accepted ? ride.StartPin : null };
     }
-    public async Task<RideDto> Transition(Guid userId, Role role, Guid id, RideStatus next, CancellationToken ct)
+    public async Task<RideDto> Transition(Guid userId, Role role, Guid id, RideStatus next, CancellationToken ct, string? pin = null)
     {
         if (role == Role.Admin) await access.Require(userId, "rides.manage", ct);
         var ride = await db.Rides.Include(r => r.Merchant).SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new ApiException(404, "Ride not found.");
@@ -232,6 +232,13 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
                 throw new ApiException(409, "Admins may cancel active rides only.");
         }
         else throw new ApiException(403, "Driver profile required.");
+        if(next==RideStatus.Completed && ride.Stops().Any(s=>!s.Visited))
+            throw new ApiException(409,"Confirm the remaining stops before finishing this ride.");
+        if(next==RideStatus.InProgress && ride.StartPin != null)
+        {
+            if(ride.StartPin!=pin) throw new ApiException(409,"Ask the passenger for the six-digit pickup PIN.");
+            ride.StartPin=null;
+        }
         return await Apply(ride, next, ct);
     }
 
@@ -253,6 +260,8 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         ride.Status = next;
         if (next is RideStatus.Completed or RideStatus.Cancelled)
         {
+            ride.StartPin = null;
+            ride.ShareKey = null;
             ride.DriverLatitude = null;
             ride.DriverLongitude = null;
             ride.DriverLocationAccuracy = null;

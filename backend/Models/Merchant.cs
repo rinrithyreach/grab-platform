@@ -4,6 +4,8 @@ public enum MerchantServiceKind { GrabRide, GrabFood, GrabExpress }
 
 public class Merchant
 {
+    public int KitchenLimit { get; set; }
+    public Guid? KitchenRevision { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public MerchantServiceKind Service { get; set; }

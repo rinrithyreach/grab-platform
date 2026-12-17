@@ -63,6 +63,7 @@ export default function RideBookingConfirmation({ initial, from, to, demo, guest
       <p className="font-bold text-brand"><RideStatusLabel ride={ride} /></p>
       {ride.merchantName && <p className="text-sm">{t("ride.acceptedByMerchant", { name: ride.merchantName })}</p>}
       <p className="font-semibold">{money(ride.fare)}</p>
+      {ride.pickupPin && <p className="text-lg font-bold text-brand">{pick("Pickup PIN","លេខកូដទទួល")} · {ride.pickupPin}</p>}
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.statusUnavailable")}</p>}
     <ScheduledPickup ride={ride} />

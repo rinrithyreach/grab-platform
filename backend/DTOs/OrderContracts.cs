@@ -16,7 +16,7 @@ public record PlaceOrderRequest(
     [property: JsonRequired] [EnumDataType(typeof(OrderPaymentMethod))] OrderPaymentMethod PaymentMethod,
     [StringLength(32)] string? PromoCode = null, [Range(0, 100000000)] decimal? ExpectedTotal = null,
     [EnumDataType(typeof(PaymentCurrency))] PaymentCurrency? Currency = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false,
-    double? DeliveryLatitude = null, double? DeliveryLongitude = null);
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null, bool Collect = false, Guid? BranchId = null, bool BestCode = false);
 
 public record OrderStatusRequest([property: JsonRequired] [EnumDataType(typeof(MerchantOrderStatus))] MerchantOrderStatus Status,
     [Range(5, 120)] int PreparationMinutes = 20, [StringLength(6)] string? DeliveryPin = null);
@@ -40,7 +40,7 @@ public record GuestOrderRequest([Required] PlaceOrderRequest Order,
 
 public record GuestOrderResponse(MerchantOrderDto Order, string AccessToken);
 
-public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null, List<ProductAddOn>? AddOns = null);
+public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null, List<ProductAddOn>? AddOns = null, Guid? LineId = null);
 
 /// <summary>Contact details are available to the owner of the receipt and the fulfilling merchant.</summary>
 public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, MerchantServiceKind Service,
@@ -53,7 +53,7 @@ public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, Me
     string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0,
     double? DistanceKm = null, DateTimeOffset? EstimatedReadyAt = null, DateTimeOffset? ReadyAt = null,
     DateTimeOffset? EstimatedDeliveryAt = null, string? DeliveryPin = null, bool RequiresPin = false, bool Expired = false,
-    double? DeliveryLatitude = null, double? DeliveryLongitude = null, Guid? CheckoutId = null);
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null, Guid? CheckoutId = null, bool Collect = false, Guid? PlanId = null, decimal? RefundAmount = null);
 
 public static class OrderLimits
 {

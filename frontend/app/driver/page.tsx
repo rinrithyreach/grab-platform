@@ -102,12 +102,16 @@ function Jobs() {
         <p className="font-bold text-brand">GrabRide · {r.vehicleType} · {money(r.fare)}</p>
         {distance(r.id)}
         <ScheduledPickup ride={r} />
-        <p>{r.pickupLocation} → {r.destination}</p>
+        <p>{r.pickupLocation} → {r.waypoints && r.waypoints+" → "}{r.destination}</p>
+        {r.shared && <p>Two passengers · split cash</p>}
+        {r.status==="Accepted" && r.needsPin && <DeliveryPin value={pins[r.id] ?? ""} onChange={pin=>setPins({...pins,[r.id]:pin})} />}
         {data.rider?.rideId === r.id && <p>{data.rider.name} {data.rider.phone && <a className="text-brand underline" href={`tel:${data.rider.phone}`}>{data.rider.phone}</a>}</p>}
         {r.status !== "Pending" && <MerchantRideNavigation ride={r} />}
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={busy || (r.status === "Accepted" && !!r.scheduledFor && Date.parse(r.scheduledFor) > now)} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed"))}>
-            {r.status === "Pending" ? pick("Accept ride","ទទួលការធ្វើដំណើរ") : r.status === "Accepted" ? pick("Start ride","ចាប់ផ្ដើមដំណើរ") : pick("Complete ride","បញ្ចប់ដំណើរ")}</button>
+          {r.status==="InProgress" && r.nextStop ?
+          <button className="btn-primary" disabled={busy} onClick={()=>act(()=>api.post("rides/"+r.id+"/arrive",r.nextStop))}>Confirm stop · {r.nextStop.name}</button> :
+          <button className="btn-primary" disabled={busy || (r.status === "Accepted" && !!r.scheduledFor && Date.parse(r.scheduledFor) > now)} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed",pins[r.id]))}>
+            {r.status === "Pending" ? pick("Accept ride","ទទួលការធ្វើដំណើរ") : r.status === "Accepted" ? pick("Start ride","ចាប់ផ្ដើមដំណើរ") : pick("Complete ride","បញ្ចប់ដំណើរ")}</button>}
           {r.status === "Accepted" && <button className="btn-outline" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,"Cancelled"))}>{t("rides.cancel")}</button>}
         </div>
       </article>)}

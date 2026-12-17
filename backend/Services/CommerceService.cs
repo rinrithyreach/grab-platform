@@ -17,6 +17,7 @@ public class CommerceService(GrabDbContext db) : ICommerceService
     public async Task<PaymentDto> Pay(Guid userId, Guid rideId, CancellationToken ct)
     {
         var ride = await CompletedOwnRide(userId, rideId, ct);
+        if (ride.CoRiderId != null) throw new ApiException(409,"Shared rides use split cash fares.");
         if (await db.Payments.AnyAsync(x => x.RideId == rideId, ct)) throw new ApiException(409, "Ride already paid.");
         var p = new Payment { RideId = ride.Id, Amount = ride.Fare };
         db.Payments.Add(p);

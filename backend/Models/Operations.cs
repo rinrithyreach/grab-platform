@@ -40,6 +40,7 @@ public class SupportTicket
 
 public class Wallet
 {
+    public DateTimeOffset? UnlimitedUntil { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
     public bool Demo { get; set; }
@@ -77,6 +78,8 @@ public class WalletTopUp
 
 public class RefundRequest
 {
+    public Guid? LineId { get; set; }
+    public decimal? Amount { get; set; }
     [Key] public Guid OrderId { get; set; }
     [MaxLength(500)] public string Reason { get; set; } = "";
     [MaxLength(300)] public string? Response { get; set; }

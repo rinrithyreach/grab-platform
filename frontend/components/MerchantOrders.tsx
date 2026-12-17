@@ -84,10 +84,10 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
       ) : (
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           {orders.map((o) => {
-            const next = NEXT[o.status];
+            const next = o.collect && o.status === "Accepted" ? NEXT.OnTheWay : NEXT[o.status];
             const preparing = o.status === "Accepted" && !!o.estimatedReadyAt && !o.readyAt;
             const tooEarly = !!o.scheduledFor && Date.parse(o.scheduledFor) > now + 30 * 60_000;
-            const verify = o.status === "OnTheWay" && !o.driverId && o.requiresPin;
+            const verify = (o.status === "OnTheWay" || (o.collect && !!o.readyAt && o.status === "Accepted")) && !o.driverId && o.requiresPin;
             return (
               <article key={o.id} className={`card p-5 ${o.status === "Pending" ? "ring-2 ring-accent" : ""}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -128,7 +128,7 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
                 {tooEarly && o.status === "Accepted" && <p className="mt-2 text-xs text-muted">{pick("Pickup opens 30 minutes before delivery.", "អាចមកទទួលមុនពេលដឹក ៣០ នាទី។")}</p>}
                 {verify && <DeliveryPin value={pins[o.id] ?? ""} onChange={pin => setPins({ ...pins, [o.id]: pin })} />}
                 {o.refundStatus && <p className="mt-3 text-sm">{pick("Refund","សងប្រាក់")} · {o.refundStatus}</p>}
-                {o.status === "Accepted" && o.service === "GrabFood" && !o.driverId &&
+                {!o.collect && o.status === "Accepted" && o.service === "GrabFood" && !o.driverId &&
                   <button className="btn-outline mt-3 text-sm" disabled={!!busy || tooEarly || o.driverRequested} onClick={() => dispatch(o.id)}>
                     {o.driverRequested ? pick("Waiting for driver","រង់ចាំអ្នកដឹក") : pick("Request a driver","ស្នើសុំអ្នកដឹក")}</button>}
                 {o.deliveryIssue && <p role="status" className="my-3 text-amber-700">{o.deliveryIssue}</p>}
@@ -143,7 +143,7 @@ export default function MerchantOrders({ onPending }: { onPending?: (count: numb
                 {o.driverId && next && <p className="mt-3 text-sm text-brand">{pick("Assigned driver will update delivery","អ្នកដឹកនឹងធ្វើបច្ចុប្បន្នភាព")}</p>}
                 {next && !o.driverId && (
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="button" className="btn-primary h-9 text-sm" disabled={!!busy || preparing || (o.status === "Accepted" && tooEarly) || (verify && pins[o.id]?.length !== 6)} onClick={() => void move(o, next.status)}>{t(next.label)}</button>
+                    <button type="button" className="btn-primary h-9 text-sm" disabled={!!busy || preparing || (o.status === "Accepted" && tooEarly) || (verify && pins[o.id]?.length !== 6)} onClick={() => void move(o, next.status)}>{o.collect && o.status === "Accepted" ? "Confirm collection" : t(next.label)}</button>
                     <button type="button" className="btn-outline h-9 text-sm hover:text-red-600" disabled={busy === o.id} onClick={() => void move(o, "Rejected")}>{t(o.status === "Pending" ? "merchant.order.reject" : "merchant.order.cancel")}</button>
                   </div>
                 )}

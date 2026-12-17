@@ -25,6 +25,12 @@ public static class Currencies
 
 public class MerchantOrder
 {
+    public bool Collect { get; set; }
+    public Guid? BranchId { get; set; }
+    public int PrepDelay { get; set; }
+    public string? Ingredients { get; set; }
+    public long IngredientCostCents { get; set; }
+    public Guid? PlanId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? CustomerId { get; set; }
     public string? GuestName { get; set; }

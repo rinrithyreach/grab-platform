@@ -13,6 +13,6 @@ public record SavePromotionRequest(
 
 public record PromotionTarget(string StoreId, string StoreName, string ProductId, string ProductName);
 public record OrderQuoteRequest(Guid MerchantId, List<OrderItemRequest> Items, [StringLength(32)] string? PromoCode = null, DateTimeOffset? ScheduledFor = null, bool UsePoints = false,
-    double? DeliveryLatitude = null, double? DeliveryLongitude = null);
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null, bool Collect = false, Guid? BranchId = null, bool BestCode = false);
 public record OrderQuoteDto(decimal Subtotal, decimal Discount, decimal CodeDiscount, decimal DeliveryFee,
     decimal Total, string? PromoCode, List<string> PromotionNames, double? DistanceKm = null, int? EtaMinutes = null);

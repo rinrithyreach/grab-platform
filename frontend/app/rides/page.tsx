@@ -133,6 +133,7 @@ function MyRidesContent() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
+      {user?.role==="Customer" && <Link className="btn-outline mb-4" href="/plus/trips">Pickup PIN · Route details · Share a ride</Link>}
       <BackButton href="/" />
       <div className="flex items-end justify-between">
         <h1 className="text-3xl font-bold">{t("rides.title")}</h1>
@@ -177,7 +178,10 @@ function MyRidesContent() {
             <article key={r.id} className="card p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-semibold">{placeName(r.pickupLocation)} → {placeName(r.destination)}</p>
+                  <p className="font-semibold">{placeName(r.pickupLocation)} → {r.waypoints && r.waypoints+" → "}{placeName(r.destination)}</p>
+                  {r.pickupPin && <p className="text-lg font-bold text-brand">{pick("Pickup PIN","លេខកូដទទួល")} · {r.pickupPin}</p>}
+                  {r.status==="InProgress" && r.nextStop && <p>Next stop · {r.nextStop.name}</p>}
+                  {r.shared && <Link href="/plus/trips" className="text-brand">Shared ride · see your cash share</Link>}
                   <ScheduledPickup ride={r} />
                   <p className="text-sm text-muted">{new Date(r.createdAt).toLocaleString(dateLocale)}</p>
                   {r.merchantName && <p className="mt-1 text-sm text-brand">{t("ride.acceptedByMerchant", { name: r.merchantName })}</p>}
@@ -208,7 +212,7 @@ function MyRidesContent() {
                     {t("rides.cancel")}
                   </button>
                 )}
-                {r.status === "Completed" && (service?.mode === "demo" || user?.role === "Customer") && (paid.has(r.id) ? (
+                {!r.shared && r.status === "Completed" && (service?.mode === "demo" || user?.role === "Customer") && (paid.has(r.id) ? (
                   <span className="rounded-full bg-brand-soft px-3 py-1.5 text-sm font-medium text-brand">{t("rides.paid")}</span>
                 ) : (
                   <button className="btn-primary h-9 text-sm" disabled={busy} onClick={() => act(() => service!.pay(r.id), t("rides.paySuccess"))}>

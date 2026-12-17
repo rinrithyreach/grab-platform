@@ -24,7 +24,8 @@ export function PartnerProductPurchase({ offer: product, buyNow = false }: { off
   const offer = product.cartKey ? { ...product,id:product.cartKey } : product;
   const { t, lang, pick } = useT();
   const router = useRouter();
-  const multi = useAuth().user?.role === "Customer";
+  const {api,user} = useAuth();
+  const multi = user?.role === "Customer";
   const cart = usePartnerCart(); const [quantity, setQuantity] = useState(1);
   const inCart = cart.lines.reduce((n, l) => n + (l.listingId.split("+")[0] === offer.id.split("+")[0] ? l.qty : 0), 0);
   const remaining = Math.max(0, Math.min(MAX_PARTNER_QTY, offer.stock ?? MAX_PARTNER_QTY) - inCart);
@@ -33,6 +34,7 @@ export function PartnerProductPurchase({ offer: product, buyNow = false }: { off
   async function add(thenCheckout = false) {
     if (!remaining) return;
     const result = await withReplaceConfirm(confirmReplace => addPartnerItem(offer, confirmReplace, qty, multi), askReplaceCart(t));
+    if(result==="ok" && multi) void api?.post("plus/events",{listingId:offer.id.split(/[:+]/)[0],added:true}).catch(()=>{});
     if (result === "ok") { setQuantity(1); if (thenCheckout) router.push("/cart"); else toast(t("store.added", { name: title })); }
     else if (result === "limit") toast(t("partner.limit"), "error");
   }
@@ -60,12 +62,14 @@ export function PartnerProductPurchase({ offer: product, buyNow = false }: { off
 export function PartnerAddButton({ offer }: { offer: MerchantOffer }) {
   const { t, lang } = useT();
   const title = merchantProductTitle(offer.title, lang, offer.merchant.service);
-  const multi = useAuth().user?.role === "Customer";
+  const {api,user} = useAuth();
+  const multi = user?.role === "Customer";
   const cart = usePartnerCart();
   const qty = cart.lines.find((l) => l.listingId === offer.id)?.qty ?? 0;
 
   async function add() {
     const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, 1, multi), askReplaceCart(t));
+    if(result==="ok" && multi) void api?.post("plus/events",{listingId:offer.id.split(/[:+]/)[0],added:true}).catch(()=>{});
     if (result === "ok") { if (!qty) toast(t("store.added", { name: title })); }
     else if (result === "limit") toast(t("partner.limit"), "error");
   }
@@ -88,12 +92,14 @@ export function PartnerAddButton({ offer }: { offer: MerchantOffer }) {
 export function PartnerStickyBuyBar({ offer: product, title }: { offer: MerchantOffer; title: string }) {
   const offer = product.cartKey ? { ...product,id:product.cartKey } : product;
   const { t, pick } = useT();
-  const multi = useAuth().user?.role === "Customer";
+  const {api,user} = useAuth();
+  const multi = user?.role === "Customer";
   const cart = usePartnerCart();
   const inCart = cart.lines.find((l) => l.listingId === offer.id)?.qty ?? 0;
   const { count } = partnerTotals(cart);
   async function add() {
     const result = await withReplaceConfirm((confirmReplace) => addPartnerItem(offer, confirmReplace, 1, multi), askReplaceCart(t));
+    if(result==="ok" && multi) void api?.post("plus/events",{listingId:offer.id.split(/[:+]/)[0],added:true}).catch(()=>{});
     if (result === "ok") toast(t("store.added", { name: title }));
     else if (result === "limit") toast(t("partner.limit"), "error");
   }

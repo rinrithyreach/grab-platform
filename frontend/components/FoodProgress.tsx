@@ -19,11 +19,11 @@ export function FoodProgress({ order }: { order: Progress & { status: string; de
       : scheduled ? pick("Scheduled preparation", "កំណត់ពេលរៀបចំ") : pick("Preparing food", "កំពុងរៀបចំអាហារ")}
       {!order.readyAt && order.estimatedReadyAt && <> · {pick("Ready around", "រួចរាល់ប្រហែល")} {time(order.estimatedReadyAt)}</>}</p>}
     {order.status === "Pending" && !scheduled && <p>{pick("Unanswered orders close automatically after 15 minutes.", "បញ្ជាទិញនឹងត្រូវលុបចោលបើមិនមានការឆ្លើយតបក្នុង ១៥ នាទី។")}</p>}
-    <p>{pick("Estimated delivery", "ពេលដឹកប៉ាន់ស្មាន")} · {time(order.estimatedDeliveryAt)}
+    <p>{order.collect ? "Estimated collection" : pick("Estimated delivery", "ពេលដឹកប៉ាន់ស្មាន")} · {time(order.estimatedDeliveryAt)}
       {order.distanceKm != null && " · " + order.distanceKm.toFixed(2) + " km"}</p>
-    {order.deliveryPin && order.status === "OnTheWay" && <div className="mt-2 border-t border-brand/20 pt-2">
+    {order.deliveryPin && (order.status === "OnTheWay" || (order.collect && order.readyAt)) && <div className="mt-2 border-t border-brand/20 pt-2">
       <p className="font-semibold">PIN · <span className="text-lg tracking-widest">{order.deliveryPin}</span></p>
-      <p className="text-xs">{pick("Give this PIN to the courier only when your food arrives.", "ប្រាប់លេខកូដនេះទៅអ្នកដឹកនៅពេលទទួលអាហារប៉ុណ្ណោះ។")}</p>
+      <p className="text-xs">{order.collect ? "Show this PIN at the pickup counter." : pick("Give this PIN to the courier only when your food arrives.", "ប្រាប់លេខកូដនេះទៅអ្នកដឹកនៅពេលទទួលអាហារប៉ុណ្ណោះ។")}</p>
     </div>}
   </div>;
 }

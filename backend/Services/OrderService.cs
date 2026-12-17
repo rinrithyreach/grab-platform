@@ -44,7 +44,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
 
     private static MerchantOrderDto Dto(MerchantOrder o, User? customer = null, bool owner = false) => new(
         o.Id, o.MerchantId, o.Merchant.BusinessName, o.Merchant.Service, o.Status, o.PaymentMethod,
-        o.Items.Select(ProductOptions.Receipt).ToList(),
+        o.Items.Select(i=>ProductOptions.Receipt(i) with { LineId=i.Id }).ToList(),
         o.Subtotal, o.DeliveryFee, o.Total, o.DeliveryAddress, o.Note, o.CreatedAt, o.UpdatedAt,
         customer is null ? o.GuestName : string.IsNullOrWhiteSpace(customer.FullName) ? "Customer" : customer.FullName,
         customer?.PhoneNumber ?? o.GuestPhone, o.Discount, o.CodeDiscount, o.PromoCode,
@@ -53,14 +53,14 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             && o.DriverLatitude is double lat && o.DriverLongitude is double lng ? new(lat, lng, null, at) : null,
         o.Refund?.Status, o.Refund?.Response, o.ScheduledFor, customer != null || o.CustomerId == null ? o.DeliveryIssue : null, o.PointsSpent,
         o.DistanceKm, o.EstimatedReadyAt, o.ReadyAt, o.EstimatedDeliveryAt,
-        owner ? o.DeliveryPin : null, o.DeliveryPin != null, o.Expired, o.DeliveryLatitude, o.DeliveryLongitude, owner ? o.CheckoutId : null);
+        owner ? o.DeliveryPin : null, o.DeliveryPin != null, o.Expired, o.DeliveryLatitude, o.DeliveryLongitude, owner ? o.CheckoutId : null, o.Collect, o.PlanId, o.Refund?.Amount);
 
     private static void CheckPage(int page)
     {
         if (page is < 1 or > 10000) throw new ApiException(400, "Invalid page.");
     }
 
-    public async Task<MerchantOrderDto> Place(Guid customerId, PlaceOrderRequest r, CancellationToken ct)
+    public async Task<MerchantOrderDto> Place(Guid customerId, PlaceOrderRequest r, CancellationToken ct, Guid? planId = null)
     {
         // Different request IDs can arrive simultaneously. Hold the buyer row until
         // the order is committed so only one checkout can see an empty history.
@@ -68,7 +68,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         await using var transaction = db.Database.CurrentTransaction == null
             ? await db.Database.BeginTransactionAsync(ct) : null;
         await RequireCustomer(customerId, ct);
-        var order = await Prepare(customerId, r, ct);
+        var order = await Prepare(customerId, r, ct, planId: planId);
         if (order.PaymentMethod == OrderPaymentMethod.Wallet) await wallet.Debit(order, ct);
         db.PushNotices.Add(new PushNotice {UserId=order.Merchant.UserId,Title="New order",Path="/merchant"});
         db.MerchantOrders.Add(order);
@@ -175,21 +175,21 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (!active) throw new ApiException(409, "An active customer account is required for checkout.");
     }
 
-    internal async Task<MerchantOrder> Prepare(Guid? customerId, PlaceOrderRequest r, CancellationToken ct, bool reserve = true)
+    internal async Task<MerchantOrder> Prepare(Guid? customerId, PlaceOrderRequest r, CancellationToken ct, bool reserve = true, Guid? planId = null)
     {
         if (!Enum.IsDefined(r.PaymentMethod)) throw new ApiException(400, "Choose Cash, Card or Wallet.");
         if (r.Currency is { } currency && !Enum.IsDefined(currency)) throw new ApiException(400, "Choose USD or KHR.");
-        var address = Address(r.DeliveryAddress); var note = Note(r.Note);
-        var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor, reserve);
-        FoodDelivery.Price(order, r.DeliveryLatitude, r.DeliveryLongitude);
+        var address = r.Collect ? "Collect in store" : Address(r.DeliveryAddress); var note = Note(r.Note);
+        var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor, reserve, planId);
+        await Fulfilment(order, r.Collect, r.BranchId, r.DeliveryLatitude, r.DeliveryLongitude, ct);
         if (order.Merchant.Service == MerchantServiceKind.GrabFood)
         {
             order.DeliveryPin = FoodDelivery.NewPin();
             FoodDelivery.Plan(order, 20, order.CreatedAt);
         }
-        order.PaymentMethod = r.PaymentMethod; order.DeliveryAddress = address; order.Note = note;
+        order.PaymentMethod = r.PaymentMethod; if (!order.Collect) order.DeliveryAddress = address; order.Note = note;
         order.Currency = r.Currency ?? PaymentCurrency.USD; order.ExchangeRate = Currencies.KhrPerUsd;
-        var quote = await Price(customerId, order, r.PromoCode, r.UsePoints, reserve, ct);
+        var quote = await Price(customerId, order, r.PromoCode, r.UsePoints, reserve, ct, r.BestCode);
         if (r.ExpectedTotal.HasValue && r.ExpectedTotal.Value != quote.Total)
             throw new ApiException(409, "Prices or promotions changed. Review the updated total and place the order again.");
         order.Discount = quote.Discount; order.CodeDiscount = quote.CodeDiscount; order.PromoCode = quote.PromoCode;
@@ -200,16 +200,41 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     public async Task<OrderQuoteDto> Quote(Guid? customerId, OrderQuoteRequest r, CancellationToken ct)
     {
         var order = await Build(customerId, r.MerchantId, r.Items, ct, r.ScheduledFor);
-        FoodDelivery.Price(order, r.DeliveryLatitude, r.DeliveryLongitude);
-        return await Price(customerId, order, r.PromoCode, r.UsePoints, false, ct);
+        await Fulfilment(order, r.Collect, r.BranchId, r.DeliveryLatitude, r.DeliveryLongitude, ct);
+        return await Price(customerId, order, r.PromoCode, r.UsePoints, false, ct, r.BestCode);
     }
 
-    private async Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, bool usePoints, bool reserve, CancellationToken ct)
+    private async Task Fulfilment(MerchantOrder order, bool collect, Guid? branchId, double? lat, double? lng, CancellationToken ct)
     {
+        if (!collect) { FoodDelivery.Price(order,lat,lng); return; }
+        if (order.Merchant.Service != MerchantServiceKind.GrabFood) throw new ApiException(400,"Select a restaurant for pickup.");
+        var label = order.Merchant.Address;
+        if (branchId != null)
+        {
+            var branch = await db.Branches.SingleOrDefaultAsync(b=>b.Id==branchId && b.MerchantId==order.MerchantId && b.Open,ct)
+                ?? throw new ApiException(409,"Pickup branch unavailable.");
+            label = branch.Name + " · " + branch.Address;
+        }
+        order.Collect = true;
+        order.BranchId = branchId;
+        order.DeliveryAddress = "Pickup · " + label[..Math.Min(285,label.Length)];
+        order.DeliveryFee = 0;
+    }
+
+    private async Task<OrderQuoteDto> Price(Guid? customerId, MerchantOrder order, string? code, bool usePoints, bool reserve, CancellationToken ct, bool bestCode = false)
+    {
+        var unlimited = wallet.Demo && customerId != null &&
+            await db.Wallets.AnyAsync(w=>w.Demo && w.UserId==customerId && w.UnlimitedUntil>DateTimeOffset.UtcNow,ct);
         var quote = await promotions.Calculate(customerId, order.MerchantId.ToString(),
-            order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct, order.DeliveryFee);
+            order.Items.Select(x => new PromotionService.Line(x.ListingId.ToString(), x.UnitPrice, x.Quantity)).ToList(), code, ct, unlimited ? 0 : order.DeliveryFee, bestCode);
+        if (unlimited)
+        {
+            var bonus = decimal.Round((quote.Total-quote.DeliveryFee)*0.05m,2);
+            quote = quote with { Total = quote.Total - bonus - quote.DeliveryFee, DeliveryFee = 0, Discount=quote.Discount+bonus,
+                PromotionNames=[..quote.PromotionNames,"Unlimited · free delivery + 5%"] };
+        }
         quote = quote with { DistanceKm = order.DistanceKm, EtaMinutes = order.Merchant.Service == MerchantServiceKind.GrabFood
-            ? 20 + FoodDelivery.TravelMinutes(order) : null };
+            ? 20 + order.PrepDelay + FoodDelivery.TravelMinutes(order) : null };
         if (!usePoints) return quote;
         var member = await db.Members.SingleOrDefaultAsync(x => x.UserId == customerId, ct);
         if (member == null || member.Points < 100 || quote.Total - quote.DeliveryFee < 1)
@@ -218,7 +243,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         return quote with { Discount = quote.Discount + 1, Total = quote.Total - 1, PromotionNames = [..quote.PromotionNames,"100 points"] };
     }
 
-    internal async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct, DateTimeOffset? scheduledFor, bool reserve = false)
+    internal async Task<MerchantOrder> Build(Guid? customerId, Guid merchantId, List<OrderItemRequest>? items, CancellationToken ct, DateTimeOffset? scheduledFor, bool reserve = false, Guid? planId = null)
     {
         if (items is null || items.Count is < 1 or > OrderLimits.MaxLines)
             throw new ApiException(400, $"An order must contain 1–{OrderLimits.MaxLines} products.");
@@ -248,7 +273,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             throw new ApiException(403, "Guest checkout is available for GrabExpress only. Sign in to order GrabFood.");
         await platform.RequireService(merchant.Service, ct);
         var now = DateTimeOffset.UtcNow;
-        if (scheduledFor.HasValue && (merchant.Service != MerchantServiceKind.GrabFood || scheduledFor < now.AddMinutes(15) || scheduledFor > now.AddDays(7)))
+        if (scheduledFor.HasValue && (merchant.Service != MerchantServiceKind.GrabFood || scheduledFor < now.AddMinutes(15) || scheduledFor > now.AddDays(planId == null ? 7 : 49)))
             throw new ApiException(400,"Schedule GrabFood orders between 15 minutes and seven days ahead.");
         var when = scheduledFor ?? now;
         if (merchant.PausedUntil > when || !BusinessHours.Open(merchant.OpeningHours, when))
@@ -262,7 +287,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         if (listings.Count != ids.Count)
             throw new ApiException(409, "Some products in your cart are no longer available. Your cart has been refreshed — please review it and try again.");
 
-        var order = new MerchantOrder { CustomerId = customerId, MerchantId = merchant.Id, Merchant = merchant, ScheduledFor = scheduledFor };
+        var order = new MerchantOrder { CustomerId = customerId, MerchantId = merchant.Id, Merchant = merchant, ScheduledFor = scheduledFor, PlanId = planId };
         foreach (var line in quantities)
         {
             var listing = listings.Single(l => l.Id == line.Key.Listing);
@@ -288,6 +313,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             });
         }
         order.Subtotal = order.Items.Sum(i => i.UnitPrice * i.Quantity);
+        await Kitchen.Reserve(db,order,reserve,ct);
         return order;
     }
 
@@ -296,6 +322,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
     private static async Task RestoreStock(GrabDbContext db, WalletService wallet, MerchantOrder order, CancellationToken ct)
     {
         order.DeliveryPin = null;
+        await Kitchen.Restore(db,order,ct);
         await wallet.Refund(order, ct);
         await Accounting.Reverse(db, order, ct);
         var variants = order.Items.Where(i => i.StockReserved && i.ChoiceId.HasValue).GroupBy(i => i.ChoiceId!.Value).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
@@ -446,7 +473,10 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             .SingleOrDefaultAsync(x => x.Id == id && x.MerchantId == merchant.Id, ct)
             ?? throw new ApiException(404, "Order not found.");
         if (order.DriverId != null) throw new ApiException(409, "The assigned driver manages delivery for this order.");
-        if (!MerchantMoves.TryGetValue(order.Status, out var allowed) || !allowed.Contains(status))
+        if (order.Collect && status == MerchantOrderStatus.OnTheWay)
+            throw new ApiException(409,"This is a collection order.");
+        var pickup = order.Collect && order.Status == MerchantOrderStatus.Accepted && order.ReadyAt != null && status == MerchantOrderStatus.Delivered;
+        if (!pickup && (!MerchantMoves.TryGetValue(order.Status, out var allowed) || !allowed.Contains(status)))
             throw new ApiException(409, order.Status == MerchantOrderStatus.Cancelled
                 ? "The customer cancelled this order."
                 : $"An order that is {order.Status} cannot be changed to {status}.");

@@ -129,10 +129,10 @@ public partial class MerchantService(GrabDbContext db)
         var tomorrow = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(offset).Date.AddDays(1), offset);
         var start = tomorrow.AddDays(-days);
         var orders = await db.MerchantOrders.AsNoTracking()
-            .Where(o => o.MerchantId == merchant.Id && o.Status == MerchantOrderStatus.Delivered && (o.Refund == null || o.Refund.Status != "Approved")
+            .Where(o => o.MerchantId == merchant.Id && o.Status == MerchantOrderStatus.Delivered && (o.Refund == null || o.Refund.Status != "Approved" || o.Refund.Amount != null)
                 && o.UpdatedAt >= start && o.UpdatedAt < tomorrow)
-            .Select(o => new { o.UpdatedAt, Net = o.Total - o.DeliveryFee, Discounts = o.Discount + o.CodeDiscount,
-                Items = o.Items.Select(i => new { i.ListingId, i.Title, i.Quantity, i.UnitPrice }).ToList() })
+            .Select(o => new { o.UpdatedAt, Net = o.Total - o.DeliveryFee - (o.Refund != null && o.Refund.Status=="Approved" ? o.Refund.Amount ?? 0 : 0), Discounts = o.Discount + o.CodeDiscount,
+                Items = o.Items.Where(i=>o.Refund==null || o.Refund.Status!="Approved" || o.Refund.LineId!=i.Id).Select(i => new { i.ListingId, i.Title, i.Quantity, i.UnitPrice }).ToList() })
             .ToListAsync(ct);
         var byDate = orders.ToLookup(o => DateOnly.FromDateTime(o.UpdatedAt.ToOffset(offset).Date));
         var daily = Enumerable.Range(0, days).Select(i => DateOnly.FromDateTime(start.Date.AddDays(i)))

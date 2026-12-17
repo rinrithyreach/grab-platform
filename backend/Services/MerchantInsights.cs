@@ -19,8 +19,9 @@ public partial class MerchantService
         var recent = await movements.OrderByDescending(x => x.Id).Take(50).ToListAsync(ct);
         var sales = await (from order in db.MerchantOrders
                            where order.MerchantId == store.Id && order.Status == MerchantOrderStatus.Delivered &&
-                               order.UpdatedAt >= start && (order.Refund == null || order.Refund.Status != "Approved")
+                               order.UpdatedAt >= start
                            from line in order.Items
+                           where order.Refund == null || order.Refund.Status != "Approved" || (order.Refund.LineId != null && order.Refund.LineId != line.Id)
                            group line by new { line.ListingId, line.ChoiceId } into product
                            select new { product.Key.ListingId, product.Key.ChoiceId, Sold = product.Sum(i => (long)i.Quantity) })
             .ToDictionaryAsync(s => (s.ListingId, s.ChoiceId), s => s.Sold, ct);
@@ -46,14 +47,15 @@ public partial class MerchantService
     {
         var now = DateTimeOffset.UtcNow;
         var delivered = db.MerchantOrders.Where(o => o.Status == MerchantOrderStatus.Delivered &&
-            (o.Refund == null || o.Refund.Status != "Approved"));
+            (o.Refund == null || o.Refund.Status != "Approved" || o.Refund.LineId != null));
         var purchases = await (from o in delivered
                                where o.CustomerId == customerId
                                from i in o.Items
+                               where o.Refund == null || o.Refund.Status != "Approved" || o.Refund.LineId != i.Id
                                join l in db.MerchantListings on i.ListingId equals l.Id
                                orderby o.CreatedAt descending
                                select new { i.ListingId, l.MerchantId, l.CategoryId, i.Quantity }).Take(100).ToListAsync(ct);
-        var popular = delivered.Where(o => o.CreatedAt >= now.AddDays(-30)).SelectMany(o => o.Items)
+        var popular = delivered.Where(o => o.CreatedAt >= now.AddDays(-30)).SelectMany(o => o.Items.Where(i=>o.Refund==null || o.Refund.Status!="Approved" || o.Refund.LineId!=i.Id))
             .GroupBy(i => i.ListingId).Select(g => new { Id = g.Key, Sold = g.Sum(i => (long)i.Quantity) });
         var products = purchases.Select(p => p.ListingId).Distinct().ToArray();
         var stores = purchases.Select(p => p.MerchantId).Distinct().ToArray();

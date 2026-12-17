@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { money } from "@/lib/brand";
 import { useT } from "@/lib/i18n";
@@ -26,6 +27,7 @@ export default function WalletPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       <BackButton href="/profile" />
+      {user?.role==="Customer" && <Link href="/plus/wallet" className="btn-outline mb-3">Transfers · Gifts · GrabUnlimited</Link>}
       <h1 className="text-3xl font-bold">{t("wallet.name")}</h1>
       {ready && user?.role === "Customer" && <MerchantWallet key={user.id} />}
       {ready && user && <h2 className="mt-8 text-xl font-bold">{pick("Sample restaurant wallet · Demo","កាបូបភោជនីយដ្ឋានគំរូ · សាកល្បង")}</h2>}

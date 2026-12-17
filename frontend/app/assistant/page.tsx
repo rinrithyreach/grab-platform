@@ -85,6 +85,7 @@ function ShoppingAssistant() {
   return <div className="mx-auto max-w-5xl space-y-5 px-4 py-8">
     <div className="flex items-center justify-between gap-2">
       <BackButton href="/" />
+      {user?.role==="Customer" && <Link className="btn-outline" href="/plus/shopping">Meal planner & basket comparison</Link>}
       <Link className="btn-outline text-sm" href="/cart"><Icon name="bag" /> {t("cart.title")} · {count} {count > 0 && money(subtotal)}</Link>
     </div>
     <header className="rounded-3xl bg-brand-soft p-6 sm:p-8">

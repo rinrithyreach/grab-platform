@@ -181,6 +181,33 @@ namespace Grab.Api.Migrations
                     b.ToTable("AdminRoles");
                 });
 
+            modelBuilder.Entity("Grab.Api.Models.Branch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("Open")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Branches");
+                });
+
             modelBuilder.Entity("Grab.Api.Models.CommissionRule", b =>
                 {
                     b.Property<string>("Id")
@@ -236,6 +263,48 @@ namespace Grab.Api.Migrations
                     b.ToTable("ChatPosts");
                 });
 
+            modelBuilder.Entity("Grab.Api.Models.DamageClaim", b =>
+                {
+                    b.Property<Guid>("StopId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Photo")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Reply")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("StopId");
+
+                    b.ToTable("DamageClaims");
+                });
+
             modelBuilder.Entity("Grab.Api.Models.DeliveryStop", b =>
                 {
                     b.Property<Guid>("Id")
@@ -275,6 +344,9 @@ namespace Grab.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<DateTimeOffset?>("DropScan")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
@@ -289,6 +361,9 @@ namespace Grab.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset?>("PickupScan")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<int>("Position")
                         .HasColumnType("int");
@@ -306,6 +381,15 @@ namespace Grab.Api.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<int?>("RouteRank")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("ShareKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ShareUntil")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -314,6 +398,12 @@ namespace Grab.Api.Migrations
                     b.Property<decimal>("WeightKg")
                         .HasPrecision(8, 2)
                         .HasColumnType("decimal(8,2)");
+
+                    b.Property<DateTimeOffset?>("WindowEnd")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("WindowStart")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
@@ -415,6 +505,32 @@ namespace Grab.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Earnings");
+                });
+
+            modelBuilder.Entity("Grab.Api.Models.Expense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Expenses");
                 });
 
             modelBuilder.Entity("Grab.Api.Models.FoodGroup", b =>
@@ -526,6 +642,41 @@ namespace Grab.Api.Migrations
                     b.ToTable("FoodGroupMembers");
                 });
 
+            modelBuilder.Entity("Grab.Api.Models.Gift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(140)
+                        .HasColumnType("nvarchar(140)");
+
+                    b.Property<Guid>("Recipient")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("Redeemed")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("Sender")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Gifts");
+                });
+
             modelBuilder.Entity("Grab.Api.Models.HomeBanner", b =>
                 {
                     b.Property<Guid>("Id")
@@ -576,6 +727,49 @@ namespace Grab.Api.Migrations
                     b.HasIndex("IsActive", "SortOrder");
 
                     b.ToTable("HomeBanners");
+                });
+
+            modelBuilder.Entity("Grab.Api.Models.Ingredient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Batch")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("Stock")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Supplier")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int>("Threshold")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("decimal(12,4)");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Ingredients");
                 });
 
             modelBuilder.Entity("Grab.Api.Models.LoyaltyMember", b =>
@@ -667,6 +861,13 @@ namespace Grab.Api.Migrations
                     b.Property<string>("Email")
                         .HasMaxLength(254)
                         .HasColumnType("nvarchar(254)");
+
+                    b.Property<int>("KitchenLimit")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("KitchenRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("MotorcycleLicensePlate")
                         .HasMaxLength(30)
@@ -867,12 +1068,18 @@ namespace Grab.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("CheckoutId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("CodeDiscount")
                         .HasPrecision(12, 2)
                         .HasColumnType("decimal(12,2)");
+
+                    b.Property<bool>("Collect")
+                        .HasColumnType("bit");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -955,6 +1162,12 @@ namespace Grab.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<long>("IngredientCostCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Ingredients")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("MerchantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -968,10 +1181,16 @@ namespace Grab.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("PointsEarned")
                         .HasColumnType("int");
 
                     b.Property<int>("PointsSpent")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PrepDelay")
                         .HasColumnType("int");
 
                     b.Property<string>("PromoCode")
@@ -1597,6 +1816,22 @@ namespace Grab.Api.Migrations
                     b.ToTable("PushNotices");
                 });
 
+            modelBuilder.Entity("Grab.Api.Models.Recipe", b =>
+                {
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("IngredientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Units")
+                        .HasColumnType("int");
+
+                    b.HasKey("ListingId", "IngredientId");
+
+                    b.ToTable("Recipes");
+                });
+
             modelBuilder.Entity("Grab.Api.Models.RecoveryCode", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1629,11 +1864,18 @@ namespace Grab.Api.Migrations
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("DecidedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("LineId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -1706,6 +1948,9 @@ namespace Grab.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CoRiderId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -1766,6 +2011,9 @@ namespace Grab.Api.Migrations
                     b.Property<Guid?>("MerchantId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("Multiplier")
+                        .HasColumnType("int");
+
                     b.Property<double>("PickupLatitude")
                         .HasColumnType("float");
 
@@ -1777,13 +2025,31 @@ namespace Grab.Api.Migrations
                     b.Property<double>("PickupLongitude")
                         .HasColumnType("float");
 
+                    b.Property<bool>("Pool")
+                        .HasColumnType("bit");
+
+                    b.Property<double?>("RoadKm")
+                        .HasColumnType("float");
+
                     b.Property<DateTimeOffset?>("ScheduledFor")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ShareKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ShareUntil")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("StartPin")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("TripMinutes")
+                        .HasColumnType("int");
 
                     b.Property<string>("VehicleType")
                         .IsRequired()
@@ -1797,6 +2063,9 @@ namespace Grab.Api.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
+
+                    b.Property<string>("Waypoints")
+                        .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
 
@@ -1869,6 +2138,31 @@ namespace Grab.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Grab.Api.Models.ShoppingEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Added")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ListingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("ShoppingEvents");
+                });
+
             modelBuilder.Entity("Grab.Api.Models.StockMovement", b =>
                 {
                     b.Property<long>("Id")
@@ -1931,6 +2225,39 @@ namespace Grab.Api.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.ToTable("Submissions");
+                });
+
+            modelBuilder.Entity("Grab.Api.Models.SupplyOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IngredientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("Received")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Units")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IngredientId")
+                        .IsUnique()
+                        .HasFilter("[Received] IS NULL");
+
+                    b.ToTable("SupplyOrders");
                 });
 
             modelBuilder.Entity("Grab.Api.Models.SupportTicket", b =>
@@ -2062,6 +2389,9 @@ namespace Grab.Api.Migrations
 
                     b.Property<bool>("Demo")
                         .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("UnlimitedUntil")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");

@@ -7,6 +7,7 @@ import { money } from "@/lib/brand";
 import { useT } from "@/lib/i18n";
 import { refreshWhileVisible } from "@/lib/visible-refresh";
 import RideMap from "./RideMap";
+import {LabelTools} from "./LabelTools";
 
 function ProofPhoto({ deliveryId, photoId }: { deliveryId: string; photoId: string }) {
   const { api } = useAuth();
@@ -97,6 +98,7 @@ export default function ParcelDetails({ parcel, courier = false }: { parcel: Par
     {parcel.stops.map((s, i) => <div key={s.id} className="border-l-2 border-border pl-4 text-sm">
       <p className="font-bold">{t("express.recipient")} {i + 1} · {s.recipientName}</p>
       <p>{s.address}</p>
+      <LabelTools stop={s} courier={courier} status={parcel.status} />
       {s.proofPhotoId && <ProofPhoto deliveryId={parcel.id} photoId={s.proofPhotoId} />}
       <a className="text-brand underline" href={`tel:${s.recipientPhone}`}>{s.recipientPhone}</a>
       <p className="mt-1 text-muted">{s.description} · {s.weightKg} kg</p>

@@ -2,9 +2,27 @@
 
 Base URL: `http://localhost:5000` on the API host; the frontend normally accesses it through `/backend`. Development Swagger UI: `/swagger`; OpenAPI JSON: `/swagger/v1/swagger.json`. All bodies/responses are JSON with camelCase properties and string enums. UUID identifiers and UTC ISO 8601 timestamps are used. Protected endpoints require JWT Bearer. Registration/login, public merchant offers/storefronts/images, banners, public store reviews and sync status allow anonymous reads. In Swagger click **Authorize** and paste the access token without the `Bearer` prefix. Swagger's global security display also appears on anonymous routes.
 
+## More services
+
+See [the service walkthrough](../ADVANCED_FEATURES.md) and the request types in Development Swagger. All routes in the table use the `/api/plus` prefix. The client provides an Idempotency-Key for trips, meals and payments. The standard single-store quote and checkout bodies also accept `collect`, `branchId` and `bestCode`. Standard ride booking accepts `verifyPickup`. Drivers and ride merchants send `pin` on start and use `POST /api/rides/{id}/arrive` with the current stop name and coordinates before completing a multi-stop trip.
+
+| Resource | Methods | Access |
+|---|---|---|
+| `estimate`, `trips`, `leave/{id}` | POST, plus GET on trips | Customer |
+| `benefits`, `branches/{merchantId}` | GET | Customer |
+| `pay`, `meals`, `events` | POST | Customer |
+| `kitchen` | GET and POST | Approved restaurant |
+| `share/{ride or parcel}/{id}` | POST, add `?revoke=true` to invalidate | Booking owner, using ride ID or parcel stop ID |
+| `track`, `window` | POST | Anyone holding the active link key, provided in the body |
+| `scan/{stopId}` | POST | Assigned courier |
+| `claims` | GET | Sender or administrator with refunds.view |
+| `claims/{stopId}` | POST multipart photo, reason and amount | Sender |
+| `claims/{stopId}`, `claims/{stopId}/decision` | GET evidence, POST decision | Administrator with refunds.view or refunds.manage respectively |
+| `insights` | GET | Administrator with analytics.view |
+
 ## Platform operations
 
-Apply migrations through `FoodHandoffAndScheduledRides` before using these routes. See the [workflow guide](../OPERATIONS.md) for setup, permissions and payment modes. Swagger exposes the full request models.
+Apply migrations through `AdvancedPlatform` before using these routes. See the [workflow guide](../OPERATIONS.md) for setup, permissions and payment modes. Swagger exposes the full request models.
 
 | Route | Purpose |
 | --- | --- |
@@ -19,7 +37,7 @@ Apply migrations through `FoodHandoffAndScheduledRides` before using these route
 | `PATCH /api/driver-jobs/{id}/location` | Assigned driver shares a location during delivery. `DELETE` clears the point |
 | `GET /api/wallet` | Customer balance, most recent transactions and pending top-ups |
 | `POST /api/wallet/topups` | Create a QR using `amount` in USD and payment `currency` of USD or KHR. Poll `GET /api/wallet/topups/{id}` to verify payment. `POST /api/wallet/topups/{id}/simulate` is restricted to development demo mode |
-| `POST /api/orders/{id}/refund` | A customer requests a full refund with a `reason` for a delivered wallet order |
+| `POST /api/orders/{id}/refund` | Customer submits `reason` and optional receipt `lineId` for a delivered wallet order. Omit the line for a full refund. |
 | `GET /api/support` and `POST /api/support` | Read own tickets or submit `subject` and `message` |
 | `GET /api/admin/operations/{kind}?page=1` | Authorized `merchants`, `support` or `refunds` queue. Display 25 records and use a 26th entry to indicate a next page |
 | `POST /api/admin/operations/{kind}/{id}` | Submit an `action` and `reason`. Use `Resolved` for tickets, `Approved` or `Rejected` for applications and refunds |
@@ -130,7 +148,7 @@ The current demo tariff uses straight-line distance, not a road quote: Instant $
 
 New bookings from the website set `requireDeliveryPin` to true. The API generates a separate six-digit PIN for each stop. Only the customer who created the booking receives the PIN in a stop’s `deliveryPin` field. The courier sees `requiresPin` and submits `{ "status": "Delivered", "deliveryPin": "123456" }` to the stop status endpoint at handoff. A wrong PIN returns 409. The endpoint allows eight updates per minute per stop. Completion, failure or cancellation clears the corresponding PIN. Older clients and existing deliveries without PINs remain supported.
 
-Only the owner, assigned courier, or Admin can read the full delivery. Pending courier offers exclude sender/recipient phones and parcel descriptions. GrabExpress merchants can claim jobs matching the vehicle in their availability settings. The default is Motorcycle. Claims are protected by rowversion and a filtered unique active-courier index. Customer cancellation is free before pickup and releases the courier's slot. After pickup, the courier updates stops in order; COD collection must be confirmed before a COD stop can be delivered. Courier GPS is visible in authorized delivery details only while the job is active. Proof photos and recipient tracking links are reserved for later phases.
+Only the owner, assigned courier, or Admin can read the full delivery. Pending courier offers exclude sender/recipient phones and parcel descriptions. GrabExpress merchants can claim jobs matching the vehicle in their availability settings. The default is Motorcycle. Claims are protected by rowversion and a filtered unique active-courier index. Customer cancellation is free before pickup and releases the courier's slot. After pickup, the courier updates stops in order; COD collection must be confirmed before a COD stop can be delivered. Courier GPS is visible in authorized delivery details only while the job is active. Senders can issue a 48-hour tracking link per stop. The public response excludes private proof photos, cash, contacts and PINs.
 
 ## Requests
 

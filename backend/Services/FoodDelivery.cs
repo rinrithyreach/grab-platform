@@ -43,13 +43,13 @@ internal static class FoodDelivery
     }
 
     // Demo travel estimate at 20 km/h with at least five minutes for handoff.
-    internal static int TravelMinutes(MerchantOrder order) => order.DistanceKm is double km
+    internal static int TravelMinutes(MerchantOrder order) => order.Collect ? 0 : order.DistanceKm is double km
         ? Math.Max(5, (int)Math.Ceiling(km * 3)) : 15;
 
     internal static void Plan(MerchantOrder order, int minutes, DateTimeOffset now)
     {
         var travel = TravelMinutes(order);
-        var estimate = now.AddMinutes(minutes + travel);
+        var estimate = now.AddMinutes(minutes + order.PrepDelay + travel);
         order.EstimatedDeliveryAt = order.ScheduledFor > estimate ? order.ScheduledFor : estimate;
         order.EstimatedReadyAt = order.EstimatedDeliveryAt?.AddMinutes(-travel);
     }

@@ -48,6 +48,7 @@ export default function DeliveriesPage() {
   const [page, setPage] = useState(1);
   return <div className="mx-auto max-w-3xl px-4 py-8">
     <BackButton href="/express" />
+    <Link href="/plus/bulk" className="btn-outline mb-3">Bulk booking · CSV</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-3xl font-bold">{t("nav.deliveries")}</h1>
       <Link className="btn-primary" href="/express/send">{t("express.sendParcel")}</Link>

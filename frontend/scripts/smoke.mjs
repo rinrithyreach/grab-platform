@@ -19,7 +19,7 @@ const quote = await deliveryQuote.json();
 assert.ok(quote.totalFare > 0 && quote.pricingMode === "DemoStraightLineUsd", "The API supplies the parcel fare");
 const { STORES } = await loadLib("catalog", "hours");
 const active = STORES.filter((s) => s.kind === "food");
-const routes = ["/", "/assistant", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits", ...active.map((s) => `/store/${s.id}`)];
+const routes = ["/", "/plus", "/plus/trips", "/plus/shopping", "/plus/wallet", "/plus/kitchen", "/plus/bulk", "/plus/scan", "/plus/claims", "/plus/analytics", "/track", "/assistant", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits", ...active.map((s) => `/store/${s.id}`)];
 
 for (const route of routes) {
   const response = await fetch(new URL(route, base), { redirect: "manual" });

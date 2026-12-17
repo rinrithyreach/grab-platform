@@ -68,6 +68,7 @@ export interface MerchantSales {
   discounts: number;
 }
 export interface ParcelStop {
+  windowStart?: string; windowEnd?: string; pickupScan?: string; dropScan?: string;
   address: string; latitude: number; longitude: number; recipientName: string; recipientPhone: string;
   description: string; weightKg: number; parcelSize: "Documents" | "Small" | "Medium" | "Large"; codAmount: number;
 }
@@ -98,6 +99,7 @@ export interface MerchantStorefront { merchant: MerchantPublic; listings: Mercha
 export type MerchantOrderStatus = "Pending" | "Accepted" | "OnTheWay" | "Delivered" | "Rejected" | "Cancelled";
 export type OrderPaymentMethod = "Cash" | "Card" | "Wallet";
 export interface PlaceOrderRequest {
+  collect?: boolean; branchId?: string; bestCode?: boolean;
   scheduledFor?: string; usePoints?: boolean; deliveryLatitude?: number; deliveryLongitude?: number;
   merchantId: string; items: { listingId: string; choiceId?: string; addOnIds?: string[]; quantity: number }[];
   deliveryAddress: string; note: string; paymentMethod: OrderPaymentMethod;
@@ -107,13 +109,13 @@ export interface PlaceOrderRequest {
   currency?: Currency;
 }
 export interface OrderQuote { distanceKm?: number | null; etaMinutes?: number | null; subtotal: number; discount: number; codeDiscount: number; deliveryFee: number; total: number; promoCode: string | null; promotionNames: string[] }
-export interface MerchantOrderItem { addOns?: ProductAddOn[]; choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
+export interface MerchantOrderItem { lineId?: string; addOns?: ProductAddOn[]; choiceId?: string; listingId: string; title: string; unitPrice: number; quantity: number; lineTotal: number }
 export interface MultiCheckout {
   stores: Pick<PlaceOrderRequest, "merchantId" | "items" | "expectedTotal">[];
   deliveryLatitude?: number; deliveryLongitude?: number; deliveryAddress?: string; note?: string;
 }
 export type StoreQuote = Pick<MerchantOrder, "merchantId" | "merchantName" | "subtotal" | "items" | "discount" | "deliveryFee" | "total" | "distanceKm">;
-export interface FoodProgress {
+export interface FoodProgress { collect?: boolean; planId?: string | null; refundAmount?: number | null;
   estimatedReadyAt?: string | null; readyAt?: string | null; estimatedDeliveryAt?: string | null;
   requiresPin?: boolean; distanceKm?: number | null; expired?: boolean;
 }
@@ -133,11 +135,14 @@ export interface MerchantOrder extends FoodProgress {
   currency?: Currency; exchangeRate?: number; totalKhr?: number;
 }
 export interface BookRideRequest {
+  verifyPickup?: boolean;
   scheduledFor?: string | null;
   pickupLocation: string; destination: string; pickupLatitude: number; pickupLongitude: number;
   destinationLatitude: number; destinationLongitude: number; vehicleType?: RideVehicleType;
 }
 export interface Ride extends BookRideRequest {
+  pickupPin?: string | null; nextStop?: {name:string;lat:number;lng:number} | null;
+  needsPin?: boolean; waypoints?: string | null; shared?: boolean;
   expired?: boolean;
   reviewed?: boolean;
   vehicleType: RideVehicleType;
@@ -273,7 +278,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     const version = sessionVersion;
     const timeout = AbortSignal.timeout(12000);
     const multipart = typeof FormData !== "undefined" && body instanceof FormData;
-    const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|orders\/multi|deliveries|wallet\/topups)$/.test(path)
+    const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|orders\/multi|deliveries|wallet\/topups|plus\/(?:pay|trips|meals))$/.test(path)
       ? await submission(path,body,authenticated ? session?.user.id ?? "anon" : "guest") : null;
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
       method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store", credentials: "omit",
@@ -329,7 +334,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     trends: (days: number, signal: AbortSignal) => request<DailyReport[]>(`/api/admin/operations/analytics/daily?days=${days}`, "GET", undefined, signal),
     serverWallet: (signal?: AbortSignal) => request<ServerWallet>("/api/wallet", "GET", undefined, signal),
     simulateTopUp: (id: string) => request<TopUp>(`/api/wallet/topups/${encodeURIComponent(id)}/simulate`, "POST"),
-    refund: (id: string, reason: string) => request(`/api/orders/${encodeURIComponent(id)}/refund`, "POST", { reason }),
+    refund: (id: string, reason: string, lineId?: string) => request(`/api/orders/${encodeURIComponent(id)}/refund`, "POST", { reason, ...(lineId && {lineId}) }),
     feedback: (merchantId: string, listingId: string | undefined, signal: AbortSignal) =>
       request<FeedbackSummary>(`/api/feedback/${encodeURIComponent(merchantId)}${listingId ? "?listingId=" + encodeURIComponent(listingId) : ""}`, "GET", undefined, signal, false),
     myFeedback: (orderId: string, signal: AbortSignal) => request<(string | null)[]>(`/api/feedback/orders/${encodeURIComponent(orderId)}/mine`, "GET", undefined, signal),
@@ -375,7 +380,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     adminPromotionTargets: (signal?: AbortSignal) => request<PromotionTarget[]>("/api/admin/promotions/targets", "GET", undefined, signal),
     adminSavePromotion: (body: SavePromotion, id?: string) => request<{ id?: string }>(id ? `/api/admin/promotions/${encodeURIComponent(id)}` : "/api/admin/promotions", id ? "PUT" : "POST", body),
     adminDeletePromotion: (id: string, reason: string) => request<{ saved: boolean }>(`/api/admin/promotions/${encodeURIComponent(id)}?${new URLSearchParams({ reason })}`, "DELETE"),
-    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
+    quoteOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude" | "collect" | "branchId" | "bestCode">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/quote", "POST", body, signal),
     /** Creates a banner when `id` is omitted (image required), otherwise updates it (image optional). */
     adminSaveBanner: (body: SaveAdminBanner, image: File | null, id?: string) => {
       const form = new FormData();
@@ -434,7 +439,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     quoteMulti: (body: MultiCheckout, signal: AbortSignal) => request<StoreQuote[]>("/api/orders/multi/quote", "POST", body, signal),
     placeMulti: (body: MultiCheckout) => request<MerchantOrder[]>("/api/orders/multi", "POST", body),
     placeOrder: (body: PlaceOrderRequest) => request<MerchantOrder>("/api/orders", "POST", body),
-    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
+    quoteGuestOrder: (body: Pick<PlaceOrderRequest, "merchantId" | "items" | "promoCode" | "scheduledFor" | "usePoints" | "deliveryLatitude" | "deliveryLongitude" | "collect" | "branchId" | "bestCode">, signal?: AbortSignal) => request<OrderQuote>("/api/orders/guest/quote", "POST", body, signal, false),
     placeGuestOrder: (body: { order: PlaceOrderRequest; contactName: string; contactPhone: string }) => request<{ order: MerchantOrder; accessToken: string }>("/api/orders/guest", "POST", body, undefined, false),
     guestOrder: (id: string, token: string, signal?: AbortSignal) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}`, "GET", undefined, signal, false, { "X-Guest-Order-Token": token }),
     cancelGuestOrder: (id: string, token: string) => request<MerchantOrder>(`/api/orders/guest/${encodeURIComponent(id)}/cancel`, "POST", undefined, undefined, false, { "X-Guest-Order-Token": token }),
@@ -508,7 +513,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     bookGuestRide: (ride: BookRideRequest, contact: GuestRideContact) => request<{ ride: Ride; accessToken: string }>("/api/rides/guest", "POST", { ride, ...contact }, undefined, false),
     guestRide: (id: string, token: string, signal?: AbortSignal) => request<Ride>(`/api/rides/guest/${encodeURIComponent(id)}`, "GET", undefined, signal, false, { "X-Guest-Ride-Token": token }),
     cancelGuestRide: (id: string, token: string) => request<Ride>(`/api/rides/guest/${encodeURIComponent(id)}/cancel`, "POST", undefined, undefined, false, { "X-Guest-Ride-Token": token }),
-    updateRideStatus: (id: string, status: RideStatus) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/status`, "PATCH", { status }),
+    updateRideStatus: (id: string, status: RideStatus, pin?: string) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/status`, "PATCH", { status, ...(pin && {pin}) }),
     updateRideLocation: (id: string, location: RideLocation, signal?: AbortSignal) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/location`, "PATCH", location, signal),
     stopRideLocation: (id: string, signal?: AbortSignal) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/location`, "DELETE", undefined, signal),
     availableDrivers: () => request<Driver[]>("/api/drivers/available"),

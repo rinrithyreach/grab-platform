@@ -50,7 +50,7 @@ export default function PartnerCheckout() {
   const [promoCode, setPromoCode] = useState("");
   const [quoteState, setQuoteState] = useState<{ key: string; quote: OrderQuote | null; error: string }>({ key: "", quote: null, error: "" });
   const [quoteRevision, setQuoteRevision] = useState(0);
-  const [storeState, setStoreState] = useState<{ id: string; service?: MerchantServiceKind; distancePriced?: boolean; failed?: boolean } | null>(null);
+  const [storeState, setStoreState] = useState<{ id: string; service?: MerchantServiceKind; address?: string; distancePriced?: boolean; failed?: boolean } | null>(null);
   const guest = ready && !user && storeState?.id === cart.merchantId && storeState.service === "GrabExpress";
   const signedInCustomer = user?.role === "Customer";
   const canCheckout = signedInCustomer || guest;
@@ -64,11 +64,25 @@ export default function PartnerCheckout() {
   const scheduledFor = scheduled && storeState?.service === "GrabFood" ? scheduled+":00+07:00" : undefined;
   const usePoints = signedInCustomer && redeem;
   const [point, setPoint] = useState<Point>({ latitude: "", longitude: "" });
-  const needsPoint = storeState?.distancePriced === true && storeState.id === cart.merchantId;
+  const [pickup,setPickup] = useState(false);
+  const [bestCode,setBest] = useState(false);
+  const [repeat,setRepeat] = useState(1);
+  const [weekly,setWeekly] = useState(false);
+  const [branch,setBranch] = useState("");
+  const [branches,setBranches] = useState<{id:string; name:string; address:string}[]>([]);
+  const collect = pickup && signedInCustomer && storeState?.service === "GrabFood";
+  const branchId = collect && branch ? branch : undefined;
+  useEffect(()=>{
+    if (!collect) return;
+    const controller=new AbortController();
+    api.read<typeof branches>("plus/branches/"+cart.merchantId,controller.signal).then(setBranches).catch(()=>{});
+    return ()=>controller.abort();
+  },[api,collect,cart.merchantId]);
+  const needsPoint = !collect && storeState?.distancePriced === true && storeState.id === cart.merchantId;
   const deliveryLatitude = needsPoint && point.latitude ? Number(point.latitude) : undefined;
   const deliveryLongitude = needsPoint && point.longitude ? Number(point.longitude) : undefined;
   const missingPoint = needsPoint && (deliveryLatitude == null || deliveryLongitude == null);
-  const quoteKey = JSON.stringify([needsPoint, deliveryLatitude, deliveryLongitude, scheduledFor, usePoints, user?.id, guest, cart.merchantId, cart.lines, promoCode, rules, quoteRevision]);
+  const quoteKey = JSON.stringify([collect, branchId, bestCode, needsPoint, deliveryLatitude, deliveryLongitude, scheduledFor, usePoints, user?.id, guest, cart.merchantId, cart.lines, promoCode, rules, quoteRevision]);
   const quote = quoteState.key === quoteKey ? quoteState.quote : null;
   const subtotal = quote?.subtotal ?? displayed.subtotal;
   const deliveryFee = quote?.deliveryFee ?? displayed.deliveryFee;
@@ -79,6 +93,7 @@ export default function PartnerCheckout() {
   const [selectedPayment, setPayment] = useState<OrderPaymentMethod>("Cash");
   const payment = selectedPayment === "Wallet" && !signedInCustomer ? "Cash" : selectedPayment;
   const [preferredCurrency, setCurrency] = useState<Currency>("USD");
+  const planCount = payment==="Wallet" && scheduledFor && !usePoints ? repeat : 1;
   const currency = payment === "Wallet" ? "USD" : preferredCurrency;
   const [note, setNote] = useState("");
   // Card details stay in memory only; the API receives just the payment method.
@@ -93,19 +108,19 @@ export default function PartnerCheckout() {
     if (!merchantId || !cart.lines.length || !canCheckout || missingPoint) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, scheduledFor, usePoints, deliveryLatitude, deliveryLongitude, items: cart.lines.map(partnerOrderItem), promoCode: promoCode || undefined }, ctrl.signal)
+      (guest ? api.quoteGuestOrder : api.quoteOrder)({ merchantId, collect, branchId, bestCode, scheduledFor, usePoints, deliveryLatitude, deliveryLongitude, items: cart.lines.map(partnerOrderItem), promoCode: promoCode || undefined }, ctrl.signal)
         .then(quote => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote, error: "" }); })
         .catch(err => { if (!ctrl.signal.aborted) setQuoteState({ key: quoteKey, quote: null, error: errorMessage(err, t) }); });
     }, 150);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [api, merchantId, cart.lines, canCheckout, guest, quoteKey, promoCode, rules, t, scheduledFor, usePoints, missingPoint, deliveryLatitude, deliveryLongitude]);
+  }, [api, merchantId, cart.lines, canCheckout, guest, quoteKey, promoCode, rules, t, scheduledFor, usePoints, missingPoint, deliveryLatitude, deliveryLongitude, collect, branchId, bestCode]);
 
   /** Reloads the store's live prices; products it no longer sells are removed. */
   async function syncWithStore(id: string, signal?: AbortSignal) {
     try {
       const store = await api.merchantStorefront(id, signal);
       if (signal?.aborted) return;
-      setStoreState({ id, service: store.merchant.service, distancePriced: store.merchant.service === "GrabFood"
+      setStoreState({ id, address: store.merchant.address, service: store.merchant.service, distancePriced: store.merchant.service === "GrabFood"
         && store.merchant.pickupLatitude != null && store.merchant.pickupLongitude != null });
       if (refreshPartnerCart(id, store.merchant.businessName, store.listings)) toast(t("partner.removed"), "error");
     } catch (err) {
@@ -134,7 +149,7 @@ export default function PartnerCheckout() {
       document.getElementById(nameInvalid ? "partner-contact-name" : "partner-contact-phone")?.focus();
       return;
     }
-    if (!isValidAddress(address)) {
+    if (!collect && !isValidAddress(address)) {
       setAddressError(true);
       document.getElementById("partner-address")?.focus();
       return;
@@ -147,7 +162,7 @@ export default function PartnerCheckout() {
     setBusy(true); setError("");
     try {
       const request = {
-        merchantId, ...(needsPoint && { deliveryLatitude, deliveryLongitude }), paymentMethod: payment, deliveryAddress: address.trim(), note: note.trim(),
+        merchantId, ...(needsPoint && { deliveryLatitude, deliveryLongitude }), paymentMethod: payment, ...(collect && {collect,branchId}), ...(bestCode && {bestCode}), deliveryAddress: collect ? "In-store pickup" : address.trim(), note: note.trim(),
         promoCode: promoCode || undefined,
         expectedTotal: quote.total, ...(scheduledFor && {scheduledFor}), ...(usePoints && {usePoints}),
         currency,
@@ -158,7 +173,8 @@ export default function PartnerCheckout() {
         const result = await api.placeGuestOrder({ order: request, contactName: contactName.trim(), contactPhone: normalizePhoneNumber(contactPhone)! });
         order = result.order;
         rememberGuestOrder(order.id, result.accessToken);
-      } else order = await api.placeOrder(request);
+      } else if(planCount>1) order = (await api.post<MerchantOrder[]>("plus/meals",{order:request,count:planCount,weekly}))[0];
+      else order = await api.placeOrder(request);
       clearSubmittedPartnerCart(cart);
       const placedText = t("notify.orderPlaced", { store: order.merchantName });
       notify({ id: `order:${order.id}:placed`, kind: "order", title: t("notify.orderPlacedTitle"), body: placedText, href: `/orders?${guest ? "guest" : "partner"}=${encodeURIComponent(order.id)}` });
@@ -230,17 +246,23 @@ export default function PartnerCheckout() {
             </div>}
             <div>
               <label className="label" htmlFor="partner-promo">{t("cart.codeLabel")}</label>
-              <div className="flex gap-2"><input id="partner-promo" className="input uppercase" autoComplete="off" maxLength={32} value={codeInput} onChange={e => setCodeInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (codeInput.trim()) setPromoCode(codeInput.trim().toUpperCase()); } }} />
-                <button type="button" className="btn-primary shrink-0" disabled={!codeInput.trim()} onClick={() => setPromoCode(codeInput.trim().toUpperCase())}>{t("cart.codeApply")}</button></div>
+              <div className="flex gap-2"><input disabled={bestCode} id="partner-promo" className="input uppercase" autoComplete="off" maxLength={32} value={codeInput} onChange={e => setCodeInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (codeInput.trim()) setPromoCode(codeInput.trim().toUpperCase()); } }} />
+                <button type="button" className="btn-primary shrink-0" disabled={bestCode || !codeInput.trim()} onClick={() => setPromoCode(codeInput.trim().toUpperCase())}>{t("cart.codeApply")}</button></div>
               {promoCode && <div className="mt-2 flex items-center justify-between text-sm"><span>{promoCode}{quote?.promoCode ? ` · ${t("cart.codeApplied")}` : ""}</span><button type="button" className="text-muted" onClick={() => { setPromoCode(""); setCodeInput(""); }}>{t("cart.codeRemove")}</button></div>}
               {quoteState.key === quoteKey && quoteState.error && <p role="alert" className="mt-2 text-sm text-red-600">{quoteState.error}</p>}
               {!missingPoint && !quote && quoteState.key !== quoteKey && <p role="status" className="mt-2 text-xs text-muted">{pick("Checking prices and promotions…", "កំពុងពិនិត្យតម្លៃ និងប្រូម៉ូសិន…")}</p>}
             </div>
-            <DeliveryAddressField key={`${user?.id ?? "guest"}:${merchantId}`} id="partner-address" value={address} onChange={text => {
+            {signedInCustomer && <label className="block text-sm font-medium"><input type="checkbox" checked={bestCode} onChange={e=>{setBest(e.target.checked);setPromoCode("");}} /> Apply best eligible coupon {bestCode && quote?.promoCode && " · "+quote.promoCode}</label>}
+            {storeState?.service==="GrabFood" && signedInCustomer && <label className="block text-sm font-medium"><input type="checkbox" checked={pickup} onChange={e=>setPickup(e.target.checked)}/> Collect at restaurant · no delivery fee</label>}
+            {collect && <label className="label">Pickup counter<select className="input" value={branch} onChange={e=>setBranch(e.target.value)}>
+              <option value="">Main · {storeState?.address}</option>
+              {branches.map(b=><option key={b.id} value={b.id}>{b.name} · {b.address}</option>)}
+            </select></label>}
+            {!collect && <DeliveryAddressField key={`${user?.id ?? "guest"}:${merchantId}`} id="partner-address" value={address} onChange={text => {
               setAddress(text);
               const gps = readDeviceRideLocation(text.split(" · ").at(-1) ?? "");
               if (gps) setPoint({ latitude: String(gps.latitude), longitude: String(gps.longitude) });
-            }} invalid={addressError} onInvalidChange={setAddressError} onDetectingChange={setDetectingAddress} disabled={busy} />
+            }} invalid={addressError} onInvalidChange={setAddressError} onDetectingChange={setDetectingAddress} disabled={busy} />}
             {needsPoint && <FoodLocation value={point} onChange={setPoint} />}
             <div>
               {signedInCustomer && <div className="mb-4 space-y-3">
@@ -279,11 +301,19 @@ export default function PartnerCheckout() {
           {currency === "KHR" && quote && <div className="flex justify-between font-semibold text-brand"><dt>{t("currency.payIn")} KHR</dt><dd>{formatPaid(total, "KHR")}</dd></div>}
         </dl>
         {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
-        {canCheckout && (
+        {canCheckout && (<>
+          {scheduledFor && <div className="rounded-xl bg-brand-soft p-3 text-sm">
+            <strong>Prepaid meal plan</strong>
+            {payment!=="Wallet" || usePoints ? <p>Choose demo wallet and turn off points to repeat this order.</p> : <>
+              <label>Orders<select className="input" value={repeat} onChange={e=>setRepeat(+e.target.value)}>{[1,2,3,4,5,6,7].map(n=><option key={n}>{n}</option>)}</select></label>
+              {repeat>1 && <><label>Repeat<select className="input" value={weekly?"weekly":"daily"} onChange={e=>setWeekly(e.target.value==="weekly")}><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+              <p>Pay {money(total*repeat)} today for {repeat} orders. All dates must qualify for the same price. No automatic renewal.</p></>}
+            </>}
+          </div>}
           <button type="submit" className="btn-primary w-full" disabled={busy || !count || !quote || detectingAddress}>
-            {busy ? t("partner.placing") : missingPoint ? pick("Choose a delivery point", "ជ្រើសទីតាំងដឹកជូន") : needsPoint && !quote ? pick("Waiting for price", "រង់ចាំតម្លៃ") : t("cart.placeOrder", { total: formatPaid(total, currency) })}
+            {busy ? t("partner.placing") : missingPoint ? pick("Choose a delivery point", "ជ្រើសទីតាំងដឹកជូន") : needsPoint && !quote ? pick("Waiting for price", "រង់ចាំតម្លៃ") : t("cart.placeOrder", { total: formatPaid(total*planCount, currency) })}
           </button>
-        )}
+        </>)}
         <p className="text-center text-xs text-muted">{t("partner.payNote")}</p>
       </form>
     </div>

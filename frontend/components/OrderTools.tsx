@@ -130,6 +130,8 @@ export function CustomerOrderTools({order,guest}:{order:MerchantOrder;guest:bool
   const [error,setError] = useState("");
   const delivered = order.status === "Delivered";
   return <div className="mt-3 space-y-2">
+    {order.planId && <p className="text-sm font-medium text-brand">Meal plan · {order.planId.slice(0,8)}</p>}
+    {order.status==="Rejected" && !guest && <a href="/plus/shopping#replacements" className="text-brand underline">Find a replacement</a>}
     {order.driverLocation ? <DriverPin location={order.driverLocation} /> :
       order.driverId && !delivered && <p className="text-sm text-brand">{pick("Driver assigned. Waiting for GPS.","បានរកអ្នកដឹក។ កំពុងរង់ចាំ GPS។")}</p>}
     <div className="flex flex-wrap gap-2">
@@ -138,14 +140,19 @@ export function CustomerOrderTools({order,guest}:{order:MerchantOrder;guest:bool
     </div>
     {invoice && <Invoice order={order} close={() => setInvoice(false)} />}
     {review && <ReviewForm order={order} />}
-    {order.refundStatus || requested ? <p className="text-sm" role="status">{pick("Refund","សងប្រាក់")} · {order.refundStatus ?? "Pending"} {order.refundResponse}</p> :
+    {order.refundStatus || requested ? <p className="text-sm" role="status">{pick("Refund","សងប្រាក់")} · {order.refundStatus ?? "Pending"} {order.refundAmount != null && "$"+order.refundAmount.toFixed(2)} {order.refundResponse}</p> :
       delivered && !guest && order.paymentMethod === "Wallet" && <details className="text-sm">
         <summary className="cursor-pointer text-brand">{pick("Request wallet refund","ស្នើសុំសងប្រាក់")}</summary>
         <form className="mt-2 flex flex-wrap gap-2" onSubmit={async e => {
           e.preventDefault(); setError(""); setBusy(true);
-          try { await api.refund(order.id,String(new FormData(e.currentTarget).get("reason"))); setRequested(true); }
+          try { await api.refund(order.id,String(new FormData(e.currentTarget).get("reason")), String(new FormData(e.currentTarget).get("line") || "")); setRequested(true); }
           catch (err) { setError(errorMessage(err,t)); } finally { setBusy(false); }
         }}>
+          <select className="input" aria-label="Refund scope" name="line">
+            <option value="">Full order</option>
+            {order.items.map(i=>i.lineId && <option key={i.lineId} value={i.lineId}>{i.quantity} × {i.title} · after discounts</option>)}
+          </select>
+          <p>One request per order. Item refunds exclude delivery. Group orders require a full refund.</p>
           <input className="input" name="reason" required minLength={3} maxLength={500} placeholder={pick("Reason","មូលហេតុ")} aria-label={pick("Reason","មូលហេតុ")} />
           <button className="btn-outline" disabled={busy}>{pick("Submit","ផ្ញើ")}</button>{error && <p role="alert">{error}</p>}
         </form>

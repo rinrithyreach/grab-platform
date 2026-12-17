@@ -32,6 +32,15 @@ public class Driver
 }
 public class Ride
 {
+    public string? Waypoints { get; set; }
+    public string? StartPin { get; set; }
+    public int? Multiplier { get; set; }
+    public double? RoadKm { get; set; }
+    public int? TripMinutes { get; set; }
+    public bool Pool { get; set; }
+    public Guid? CoRiderId { get; set; }
+    public Guid? ShareKey { get; set; }
+    public DateTimeOffset? ShareUntil { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     /// <summary>Null for a guest ride; the guest contact fields are used instead.</summary>
     public Guid? CustomerId { get; set; }

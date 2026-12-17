@@ -261,6 +261,7 @@ export default function MerchantDashboard() {
       <div className="flex flex-wrap gap-2">{publishedCount > 0 && <Link href={`/partners/${data.profile.id}`} className="btn-outline text-sm">{t("merchant.viewStore")} ↗</Link>}<Link href="/" className="btn-outline text-sm">{t("merchant.viewHome")} ↗</Link></div>
     </div>
     <div className="mt-5 flex flex-wrap items-center gap-3">
+      <Link className="btn-outline" href="/plus">Kitchen & parcel tools</Link>
       <Link className="btn-outline" href="/earnings">{pick("Earnings & payouts","ចំណូល និងការទូទាត់")}</Link>
       <Link className="btn-outline" href="/messages">{pick("Messages","សារ")}</Link>
     </div>

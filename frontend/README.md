@@ -1,6 +1,6 @@
 ﻿# Grab frontend
 
-Follow the [feature walkthrough](../OPERATIONS.md) for the new screens, merchant approval, checkout, refunds, dispatch and account recovery. Use an API updated through `FoodHandoffAndScheduledRides`. The new account pages are `/messages`, `/earnings` and `/rewards`. Sign in as a driver for `/driver` or use `/security`, `/recover` and `/support` for account help.
+Follow the [feature walkthrough](../OPERATIONS.md) for the new screens, merchant approval, checkout, refunds, dispatch and account recovery. Use an API updated through `AdvancedPlatform`. Open [More services](../ADVANCED_FEATURES.md) at `/plus` for the role-specific screens. The new account pages are `/messages`, `/earnings` and `/rewards`. Sign in as a driver for `/driver` or use `/security`, `/recover` and `/support` for account help.
 
 Next.js customer demo for GrabRide, GrabFood and GrabExpress. Express replaces Mart. See [the audit](AUDIT.md) for completed checks and remaining limits, and [the backend plan](../backend/IMPLEMENTATION_PLAN.md) for the original integration plan.
 

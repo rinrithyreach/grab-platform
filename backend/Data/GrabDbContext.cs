@@ -5,6 +5,14 @@ namespace Grab.Api.Data;
 
 public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(options)
 {
+    public DbSet<Gift> Gifts => Set<Gift>();
+    public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<Ingredient> Ingredients => Set<Ingredient>();
+    public DbSet<Recipe> Recipes => Set<Recipe>();
+    public DbSet<SupplyOrder> SupplyOrders => Set<SupplyOrder>();
+    public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<DamageClaim> DamageClaims => Set<DamageClaim>();
+    public DbSet<ShoppingEvent> ShoppingEvents => Set<ShoppingEvent>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<FoodGroup> FoodGroups => Set<FoodGroup>();
     public DbSet<FoodGroupMember> FoodGroupMembers => Set<FoodGroupMember>();
@@ -67,6 +75,10 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<Merchant>().Property(x => x.KitchenRevision).IsConcurrencyToken();
+        b.Entity<RefundRequest>().Property(x => x.Amount).HasPrecision(12,2);
+        b.Entity<ShoppingEvent>().HasIndex(e => e.CreatedAt);
+        b.Entity<SupplyOrder>().HasIndex(e => e.IngredientId).IsUnique().HasFilter("[Received] IS NULL");
         b.Entity<FoodGroup>().HasOne<Merchant>().WithMany().HasForeignKey(g => g.MerchantId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<FoodGroup>().HasOne<MerchantOrder>().WithOne().HasForeignKey<FoodGroup>(g => g.OrderId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<FoodGroup>().HasMany(g => g.People).WithOne().HasForeignKey(p => p.GroupId);

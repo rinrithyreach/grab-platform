@@ -75,7 +75,7 @@ public class PromotionService(GrabDbContext db)
     public record Line(string ProductId, decimal Price, int Quantity);
     private static decimal Round(decimal n) => decimal.Round(n, 2, MidpointRounding.AwayFromZero);
 
-    public async Task<OrderQuoteDto> Calculate(Guid? customerId, string storeId, List<Line> lines, string? rawCode, CancellationToken ct, decimal deliveryFee = OrderLimits.DeliveryFee)
+    public async Task<OrderQuoteDto> Calculate(Guid? customerId, string storeId, List<Line> lines, string? rawCode, CancellationToken ct, decimal deliveryFee = OrderLimits.DeliveryFee, bool bestCode = false)
     {
         var now = DateTimeOffset.UtcNow;
         var rules = await db.Promotions.AsNoTracking().Where(x => x.IsActive
@@ -106,16 +106,23 @@ public class PromotionService(GrabDbContext db)
         if (discount > 0) names.Add(best!.Name);
         if (shipping is not null) names.Add(shipping.Name);
         var code = string.IsNullOrWhiteSpace(rawCode) ? null : rawCode.Trim().ToUpperInvariant();
+        decimal Saving(Promotion p)
+        {
+            if (p.Kind == "freeDelivery") return fee;
+            var basis = best == null ? 0 : lines.Where(x=>best.ProductId == null || best.ProductId == x.ProductId).Sum(x=>x.Price*x.Quantity);
+            var overlap = best == null ? 0 : lines.Where(x=>(best.ProductId == null || best.ProductId == x.ProductId) && (p.ProductId == null || p.ProductId == x.ProductId)).Sum(x=>x.Price*x.Quantity);
+            return Amount(p,subtotal-discount,basis > 0 ? discount*overlap/basis : 0);
+        }
+        if (bestCode) code = rules.Where(p=>p.Code != null && Eligible(p) && Saving(p)>0)
+            .OrderByDescending(Saving).ThenBy(p=>p.Code).FirstOrDefault()?.Code;
         decimal codeDiscount = 0;
         if (code is not null)
         {
             var promo = rules.SingleOrDefault(x => x.Code == code);
             if (promo is null) throw new ApiException(400, "This promo code is invalid, paused or expired.");
             if (!Eligible(promo)) throw new ApiException(400, $"This code is not eligible for these products, your order history or the minimum spend of ${promo.MinSubtotal:0.00}.");
-            var automaticBasis = best is null ? 0 : lines.Where(x => best.ProductId == null || best.ProductId == x.ProductId).Sum(x => x.Price * x.Quantity);
-            var overlap = best is null ? 0 : lines.Where(x => (best.ProductId == null || best.ProductId == x.ProductId) && (promo.ProductId == null || promo.ProductId == x.ProductId)).Sum(x => x.Price * x.Quantity);
-            codeDiscount = Amount(promo, subtotal - discount, automaticBasis > 0 ? discount * overlap / automaticBasis : 0);
             if (promo.Kind == "freeDelivery") fee = 0;
+            else codeDiscount = Saving(promo);
             names.Add(promo.Name);
         }
         return new(subtotal, discount, codeDiscount, fee, Round(subtotal - discount - codeDiscount + fee), code, names);

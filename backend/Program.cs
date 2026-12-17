@@ -53,6 +53,7 @@ builder.Services.AddScoped<ICommerceService, CommerceService>();
 builder.Services.AddScoped<MerchantService>();
 builder.Services.AddScoped<BannerService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddHttpClient("road",client=>client.Timeout=TimeSpan.FromSeconds(5));
 builder.Services.AddScoped<FoodGroupService>();
 builder.Services.AddScoped<WalletService>();
 builder.Services.AddHttpClient<BakongClient>(client => client.Timeout = TimeSpan.FromSeconds(8))

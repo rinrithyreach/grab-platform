@@ -54,6 +54,13 @@ public class ParcelDelivery
 
 public class DeliveryStop
 {
+    public Guid? ShareKey { get; set; }
+    public DateTimeOffset? ShareUntil { get; set; }
+    public DateTimeOffset? WindowStart { get; set; }
+    public DateTimeOffset? WindowEnd { get; set; }
+    public DateTimeOffset? PickupScan { get; set; }
+    public DateTimeOffset? DropScan { get; set; }
+    public int? RouteRank { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid DeliveryId { get; set; }
     public int Position { get; set; }

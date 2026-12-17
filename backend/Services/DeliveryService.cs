@@ -14,10 +14,10 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
         delivery.CourierMerchant?.BusinessName, delivery.CourierMerchant?.ContactPhone,
         delivery.ServiceType, delivery.VehicleType, delivery.Status, delivery.PaymentMethod, delivery.InsuranceTier,
         delivery.PickupName, delivery.PickupPhone, delivery.PickupAddress, delivery.PickupLatitude, delivery.PickupLongitude,
-        delivery.ScheduledPickupAt, delivery.Stops.OrderBy(x => x.Position).Select(x => new DeliveryStopDto(
-            x.Id, x.Position, x.RecipientName, x.RecipientPhone, x.Address, x.Latitude, x.Longitude,
+        delivery.ScheduledPickupAt, delivery.Stops.OrderBy(x => x.RouteRank ?? x.Position).Select(x => new DeliveryStopDto(
+            x.Id, x.RouteRank ?? x.Position, x.RecipientName, x.RecipientPhone, x.Address, x.Latitude, x.Longitude,
             x.Description, x.ParcelSize, x.WeightKg, x.CodAmount, x.CodCollected, x.CodPaidOut,
-            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason, x.DeliveryPin != null, sender ? x.DeliveryPin : null, x.CodReturned)).ToList(),
+            x.Status, x.DeliveredAt, x.ProofPhotoId, x.FailureReason, x.DeliveryPin != null, sender ? x.DeliveryPin : null, x.CodReturned,x.WindowStart,x.WindowEnd,x.PickupScan,x.DropScan)).ToList(),
         delivery.BaseFare, delivery.DistanceFare, delivery.VehicleFare, delivery.SizeFare,
         delivery.ExtraStopFare, delivery.InsuranceFare, delivery.CodFee, delivery.TotalFare,
         delivery.CodAmount, delivery.DistanceKm, delivery.PricingMode,
@@ -202,7 +202,7 @@ public class DeliveryService(GrabDbContext db, PlatformSettingsService platform,
 
     private static void RequireCurrentStop(ParcelDelivery delivery, DeliveryStop stop)
     {
-        if (delivery.Stops.Any(x => x.Position < stop.Position && x.Status == DeliveryStopStatus.Pending))
+        if (delivery.Stops.Any(x => (x.RouteRank ?? x.Position) < (stop.RouteRank ?? stop.Position) && x.Status == DeliveryStopStatus.Pending))
             throw new ApiException(409, "Finish earlier drop-off stops first.");
     }
 

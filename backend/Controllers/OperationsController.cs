@@ -15,7 +15,7 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
 {
     public record Decision([Required, StringLength(12)] string Action, [Required, StringLength(300, MinimumLength=3)] string Reason);
     public record TicketBody([Required, StringLength(120)] string Subject, [Required, StringLength(2000)] string Message);
-    public record RefundBody([Required, StringLength(500)] string Reason);
+    public record RefundBody([Required, StringLength(500)] string Reason, Guid? LineId = null);
 
     [HttpGet("support")]
     public async Task<object> Tickets(CancellationToken ct) =>
@@ -40,7 +40,18 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
             ?? throw new ApiException(404, "Order not found.");
         if (order.WalletId == null || order.Status != MerchantOrderStatus.Delivered || order.Refund != null)
             throw new ApiException(409, "Only delivered wallet orders with no prior request are eligible.");
-        db.Refunds.Add(new() { OrderId = id, Reason = input.Reason.Trim() });
+        decimal? amount = null;
+        var reason = input.Reason.Trim();
+        if (input.LineId.HasValue)
+        {
+            if (await db.FoodGroups.AnyAsync(x=>x.OrderId==id,ct)) throw new ApiException(409,"Group payments require a full refund.");
+            var line = await db.MerchantOrderItems.SingleOrDefaultAsync(x=>x.OrderId==id && x.Id==input.LineId,ct)
+                ?? throw new ApiException(404,"Order item not found.");
+            amount = decimal.Round((order.Total-order.DeliveryFee)*line.Quantity*line.UnitPrice/order.Subtotal,2);
+            if (amount <= 0 || amount >= order.Total) throw new ApiException(409,"Choose a full refund or a paid line below the order total.");
+            reason = $"Item · {line.Quantity} × {line.Title} · {reason}";
+        }
+        db.Refunds.Add(new() { OrderId=id, LineId=input.LineId, Amount=amount, Reason=reason[..Math.Min(reason.Length,500)] });
         await db.SaveChangesAsync(ct);
         return new { saved = true };
     }
@@ -64,7 +75,7 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
             case "refunds":
                 return await db.MerchantOrders.Where(o => o.Refund != null).OrderBy(o => o.Refund!.DecidedAt != null)
                     .ThenByDescending(o => o.Refund!.CreatedAt).ThenBy(o => o.Id)
-                    .Select(o => new { o.Id, title = o.Merchant.BusinessName, body = o.Refund!.Reason, o.Total,
+                    .Select(o => new { o.Id, title = o.Merchant.BusinessName, body = o.Refund!.Reason, Total = o.Refund.Amount ?? o.Total,
                         o.Refund.Status, reply = o.Refund.Response, o.Refund.CreatedAt }).Skip(offset).Take(26).ToListAsync(ct);
             default: throw new ApiException(404, "Queue not found.");
         }
@@ -98,8 +109,21 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
                     throw new ApiException(409, "No pending refund for this order.");
                 if (input.Action == "Approved")
                 {
-                    await wallet.Refund(order, ct);
-                    await Accounting.Reverse(db, order, ct);
+                    if (order.Refund.Amount is decimal amount)
+                    {
+                        var payer = await db.Wallets.SingleAsync(x=>x.Id==order.WalletId && x.UserId==order.CustomerId,ct);
+                        wallet.Record(payer,id,"refund",amount,"Partial refund · " + order.Merchant.BusinessName);
+                        var sale = await db.Earnings.SingleOrDefaultAsync(x=>x.OrderId==id && x.Source=="Store" && !x.Refund,ct);
+                        if (sale != null) db.Earnings.Add(new Earning { OrderId=id,UserId=sale.UserId,Source=sale.Source,Demo=sale.Demo,
+                            Gross=-amount,Fee=-decimal.Round(sale.Fee*amount/(order.Total-order.DeliveryFee),2),Refund=true });
+                        var member = await Accounting.Member(db,order.CustomerId!.Value,ct);
+                        member.Points -= Math.Max(0,order.PointsEarned-(int)decimal.Floor(order.Total-order.DeliveryFee-amount));
+                    }
+                    else
+                    {
+                        await wallet.Refund(order, ct);
+                        await Accounting.Reverse(db, order, ct);
+                    }
                 }
                 order.Refund.Status = input.Action;
                 order.Refund.Response = reason;
@@ -121,7 +145,7 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
         var offset = TimeSpan.FromHours(7);
         var start = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(offset).Date, offset).AddDays(1-days);
         var orders = await db.MerchantOrders.Where(o => o.CreatedAt >= start)
-            .Select(o => new { o.CreatedAt, o.Status, o.Total, o.Merchant.Service, refunded = o.Refund != null && o.Refund.Status == "Approved" }).ToListAsync(ct);
+            .Select(o => new { o.CreatedAt, o.Status, o.Total, o.Merchant.Service, refunded = o.Refund != null && o.Refund.Status == "Approved" ? (o.Refund.Amount ?? o.Total) : 0 }).ToListAsync(ct);
         var rides = await db.Rides.Where(r => r.CreatedAt >= start).Select(r => new { r.CreatedAt, r.Status, r.Fare }).ToListAsync(ct);
         var parcels = await db.ParcelDeliveries.Where(p => p.CreatedAt >= start).Select(p => new { p.CreatedAt, p.Status, p.TotalFare }).ToListAsync(ct);
         var byOrder = orders.ToLookup(o => o.CreatedAt.ToOffset(offset).Date);
@@ -137,7 +161,7 @@ public sealed class OperationsController(GrabDbContext db, AdminAccessService ac
                 completed = done.Count + trips.Count + deliveries.Count,
                 food = done.Where(o => o.Service == MerchantServiceKind.GrabFood).Sum(o => o.Total),
                 shop = done.Where(o => o.Service == MerchantServiceKind.GrabExpress).Sum(o => o.Total),
-                rides = trips.Sum(r => r.Fare), parcels = deliveries.Sum(p => p.TotalFare), refunds = done.Where(o => o.refunded).Sum(o => o.Total) };
+                rides = trips.Sum(r => r.Fare), parcels = deliveries.Sum(p => p.TotalFare), refunds = done.Sum(o => o.refunded) };
         });
     }
 }

@@ -1,12 +1,17 @@
 using System.ComponentModel.DataAnnotations;
 using Grab.Api.DTOs;
+using Grab.Api.Data;
+using Grab.Api.Models;
+using Grab.Api.Middleware;
+using Microsoft.EntityFrameworkCore;
 using Grab.Api.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 namespace Grab.Api.Controllers;
+
 [ApiController, Authorize, Route("api/rides")]
-public class RidesController(IRideService rides) : ApiControllerBase
+public class RidesController(IRideService rides, GrabDbContext db) : ApiControllerBase
 {
     [HttpGet]
     public Task<List<RideDto>> List([FromQuery, Range(1, 100000)] int page = 1, CancellationToken ct = default) => rides.List(UserId, UserRole, false, page, ct);
@@ -20,8 +25,23 @@ public class RidesController(IRideService rides) : ApiControllerBase
         var ride = await rides.Book(UserId, r, ct);
         return CreatedAtAction(nameof(Get), new { id = ride.Id }, ride);
     }
-    [HttpPatch("{id:guid}/status")]
-    public Task<RideDto> Status(Guid id, StatusRequest r, CancellationToken ct) => rides.Transition(UserId, UserRole, id, r.Status, ct);
+    [HttpPatch("{id:guid}/status"), EnableRateLimiting("food-handoff")]
+    public Task<RideDto> Status(Guid id, StatusRequest r, CancellationToken ct) => rides.Transition(UserId, UserRole, id, r.Status, ct, r.Pin);
+    public record ArriveAtStop([Required, MaxLength(90)] string Name, double Lat, double Lng);
+    [HttpPost("{id:guid}/arrive"), Authorize(Roles = "Merchant,Driver")]
+    public async Task<RideDto> Arrive(Guid id, ArriveAtStop input, CancellationToken ct)
+    {
+        var ride = await db.Rides.SingleOrDefaultAsync(r => r.Id == id && r.Status == RideStatus.InProgress &&
+            ((r.Merchant != null && r.Merchant.UserId == UserId) || db.Drivers.Any(d => d.Id == r.DriverId && d.UserId == UserId)), ct)
+            ?? throw new ApiException(404, "Active assignment not found.");
+        var stops = ride.Stops();
+        var index = stops.FindIndex(s => !s.Visited);
+        if (index < 0 || stops[index] != new RideWaypoint(input.Name, input.Lat, input.Lng)) throw new ApiException(409, "Refresh the current stop.");
+        stops[index] = stops[index] with { Visited = true };
+        ride.Waypoints = System.Text.Json.JsonSerializer.Serialize(stops);
+        await db.SaveChangesAsync(ct);
+        return ride.Dto();
+    }
     [HttpPatch("{id:guid}/location"), Authorize(Roles = "Merchant,Driver")]
     public Task<RideDto> Location(Guid id, RideLocationRequest r, CancellationToken ct) => rides.UpdateLocation(UserId, UserRole, id, r, ct);
     [HttpDelete("{id:guid}/location"), Authorize(Roles = "Merchant,Driver")]

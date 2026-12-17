@@ -157,7 +157,7 @@ export default function RidePage() {
         pickupLocation: from.name, destination: to.name,
         pickupLatitude: from.lat, pickupLongitude: from.lng,
         destinationLatitude: to.lat, destinationLongitude: to.lng,
-        vehicleType: rideVehicleType[vehicle], scheduledFor,
+        vehicleType: rideVehicleType[vehicle], scheduledFor, verifyPickup: !demo,
       }, vehicle, km);
       setBooked(ride);
       toast(t("ride.requested"));
@@ -273,6 +273,7 @@ export default function RidePage() {
                 <span className="mt-1 block text-xs font-normal text-muted">{pick("30 minutes to 7 days ahead. Leave blank to ride now.", "៣០ នាទី ដល់ ៧ ថ្ងៃខាងមុខ។ ទុកទទេដើម្បីជិះឥឡូវ។")}</span>
               </label>
               {!sameLocation && <p className="mt-2 text-xs text-muted">{pick("Fares use the vehicle type and straight-line distance.", "តម្លៃគិតតាមយានយន្ត និងចម្ងាយត្រង់។")}</p>}
+              {!demo && user?.role==="Customer" && <Link href="/plus/trips" className="btn-outline mt-3 w-full">Multi-stop, shared or recurring rides →</Link>}
               {!demo && !scheduledFor && merchantAvailability.phase === "loading" && <p role="status" className="mt-2 text-sm text-muted">{t("ride.vehicleAvailabilityLoading")}</p>}
               {!demo && !scheduledFor && merchantAvailability.phase === "error" && <p role="alert" className="mt-3 text-sm text-muted">{t("ride.vehicleAvailabilityError")}</p>}
               {!demo && !scheduledFor && merchantAvailability.phase === "ready" && merchantAvailability.types.length === 0 && <p role="status" className="mt-2 text-sm text-muted">{t("ride.noMerchantAreas")}</p>}

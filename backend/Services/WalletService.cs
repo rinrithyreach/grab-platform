@@ -21,7 +21,7 @@ public sealed class WalletService(GrabDbContext db, BakongClient bakong)
     }
 
     // The caller commits the ledger entry, balance and related order in one SaveChanges.
-    private void Record(Wallet wallet, Guid reference, string kind, decimal amount, string description)
+    internal void Record(Wallet wallet, Guid reference, string kind, decimal amount, string description)
     {
         if (wallet.Balance + amount < 0) throw new ApiException(409, "Insufficient wallet balance. Top up or choose a different payment method.");
         wallet.Balance += amount;

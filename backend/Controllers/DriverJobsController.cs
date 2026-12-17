@@ -21,7 +21,7 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
     {
         var order = await db.MerchantOrders.SingleOrDefaultAsync(o => o.Id == id && o.Merchant.UserId == UserId
             && o.Merchant.Service == MerchantServiceKind.GrabFood, ct) ?? throw new ApiException(404, "Food order not found.");
-        if (order.Status != MerchantOrderStatus.Accepted || order.DriverId != null) throw new ApiException(409, "Order is not available for dispatch.");
+        if (order.Collect || order.Status != MerchantOrderStatus.Accepted || order.DriverId != null) throw new ApiException(409, "Order is not available for dispatch.");
         if (order.ScheduledFor > DateTimeOffset.UtcNow.AddMinutes(30)) throw new ApiException(409,"Dispatch within 30 minutes of the scheduled time.");
         order.DriverRequested = true;
         order.UpdatedAt = DateTimeOffset.UtcNow;

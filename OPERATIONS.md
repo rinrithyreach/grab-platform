@@ -1,6 +1,6 @@
 # Grab platform walkthrough
 
-Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `MultiStoreCheckout`. The first migration keeps existing merchants approved. New registrations enter the approval queue.
+Use [shared setup](SHARED_SETUP.md) to run the API and frontend. On the API host, run `dotnet ef database update --project backend` from the repository root, then restart the API and frontend. Apply migrations through `AdvancedPlatform`. See [More services](ADVANCED_FEATURES.md) for the latest workflows. The first migration keeps existing merchants approved. New registrations enter the approval queue.
 
 For a demonstration, use separate browser profiles for the customer, merchant, driver and administrator. Start with merchant approval in step 5 and use the development payment mode in step 4.
 
@@ -18,7 +18,7 @@ Use the weekly schedule editor to set store hours in Phnom Penh time. A shift ca
 
 After delivery, the customer can review the merchant and each purchased item once. The storefront and product details show public feedback. After a completed ride, use **My rides** to review the assigned merchant or driver.
 
-New rides use straight-line distance and the selected vehicle. The server calculates and stores the USD fare. Existing bookings keep their recorded fare. These estimates exclude road routing, traffic and surge pricing.
+Standard rides use straight-line distance and the selected vehicle. The server calculates and stores the USD fare. Existing bookings keep their recorded fare. These estimates exclude road routing, traffic and surge pricing.
 
 | Vehicle | Base | Per km |
 | --- | ---: | ---: |
@@ -37,7 +37,7 @@ New rides use straight-line distance and the selected vehicle. The server calcul
 
 Open `/wallet` as a customer and use **Merchant orders**. This SQL wallet pays for GrabFood and GrabExpress partner orders in USD. The separate sample restaurant wallet is for the demo catalogue. Demo SQL credits and live SQL credits also have separate balances.
 
-In Development the default SQL wallet mode is `Demo`. Select a top-up, choose USD or KHR and use **Simulate payment**. A development QR cannot transfer funds. Choose **Wallet** at partner checkout. Cancellations and merchant rejections automatically return wallet payments. On a delivered wallet order, request a full refund with a reason. Approval credits the original wallet once. Cash, card and ride payment simulations have no bank refund flow.
+In Development the default SQL wallet mode is `Demo`. Select a top-up, choose USD or KHR and use **Simulate payment**. A development QR cannot transfer funds. Choose **Wallet** at partner checkout. Cancellations and merchant rejections automatically return wallet payments. On a delivered wallet order, request a full refund or select a single paid item with a reason. Group payments require a full refund. Approval credits the original wallet once. Cash, card and ride payment simulations have no bank refund flow.
 
 Open the order invoice and print it or select **Save as PDF** in the browser print dialog.
 

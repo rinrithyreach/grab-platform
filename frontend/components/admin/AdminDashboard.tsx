@@ -132,8 +132,8 @@ export default function AdminDashboard() {
   const heading = pageCopy[section] ?? ADMIN_CONFIG[section as AdminResource];
   const content = !currentProfile ? profileError ? <div className="admin-error" role="alert">{profileError}<button className="admin-button" onClick={() => setRevision(v => v + 1)}>{a("Retry")}</button></div> : <Loading />
     : !allowed(section) ? <div className="admin-panel admin-empty"><span className="admin-empty-icon"><AdminIcon name="shield" size={28} /></span><h3>{a("Your role doesn’t include this section")}</h3><p>{a("{role} cannot view {section}. Ask a super administrator if you need access.", { role: currentProfile.roleName, section: a(labels[section]) })}</p><Link className="admin-button" href={firstAllowed === "overview" ? "/admin" : `/admin?section=${firstAllowed}`}>{a("Go to {section}", { section: a(labels[firstAllowed]) })}</Link></div>
-    : section === "analytics" ? <Analytics key={user.id} revision={revision} />
-    : section === "support" || section === "refunds" ? <OperationsQueue key={`${section}:${user.id}`} kind={section} canManage={adminCan(currentProfile,section,"manage")} revision={revision} onSaved={onSaved} />
+    : section === "analytics" ? <><Link className="admin-button" href="/plus/analytics">Retention, conversion & demand →</Link><Analytics key={user.id} revision={revision} /></>
+    : section === "support" || section === "refunds" ? <>{section==="refunds" && <Link className="admin-button" href="/plus/claims">Parcel insurance claims →</Link>}<OperationsQueue key={`${section}:${user.id}`} kind={section} canManage={adminCan(currentProfile,section,"manage")} revision={revision} onSaved={onSaved} /></>
     : section === "overview" ? <Overview revision={revision} refreshSeconds={currentProfile.refreshSeconds} canViewAudit={adminCan(currentProfile, "audit")} />
     : section === "settings" ? <AdminSettingsPanel key={user.id} revision={revision} canManage={adminCan(currentProfile, "settings", "manage")} onSaved={setNotice} />
     : section === "team" ? <AdminTeamPanel key={user.id} me={currentProfile} revision={revision} onSaved={setNotice} />

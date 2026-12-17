@@ -15,7 +15,10 @@ import { toast } from "@/lib/toast";
 import { ProductDetailSkeleton } from "./Skeleton";
 
 export default function MerchantProductDetails({ merchantId, listingId }: { merchantId: string; listingId: string }) {
-  const { api } = useAuth();
+  const { api,user } = useAuth();
+  useEffect(()=>{
+    if(user?.role==="Customer") void api.post("plus/events",{listingId,added:false}).catch(()=>{});
+  },[api,user?.role,listingId]);
   const { t, pick } = useT();
   const [extraIds, setExtraIds] = useState<string[]>([]);
   const [selection, choose] = useState("");

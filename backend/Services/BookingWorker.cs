@@ -62,6 +62,7 @@ public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILog
     {
         var now = DateTimeOffset.UtcNow;
         await db.Submissions.Where(s => s.CreatedAt < now.AddDays(-1)).ExecuteDeleteAsync(ct);
+        await db.ShoppingEvents.Where(e => e.CreatedAt < now.AddDays(-90)).ExecuteDeleteAsync(ct);
         await db.ChatPosts.Where(p => p.CreatedAt < now.AddDays(-30)).ExecuteDeleteAsync(ct);
         await db.PushNotices.Where(p => p.CreatedAt < now.AddDays(-1) || p.Attempts >= 4).ExecuteDeleteAsync(ct);
         var pending = await db.Rides.Where(r => r.Status == RideStatus.Pending && (r.ScheduledFor ?? r.CreatedAt) <= now.AddMinutes(-15)).OrderBy(r => r.CreatedAt).Take(200).ToListAsync(ct);
