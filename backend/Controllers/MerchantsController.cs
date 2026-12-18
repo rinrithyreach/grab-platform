@@ -19,12 +19,8 @@ public class MerchantsController(MerchantService merchants, IAuthService auth, I
         StatusCode(201, await auth.RegisterMerchant(r, ct));
 
     [HttpPost("login"), EnableRateLimiting("auth")]
-    public async Task<AuthResponse> Login(LoginRequest r, CancellationToken ct)
-    {
-        var result = await auth.Login(r, ct);
-        if (result.User.Role != Role.Merchant) throw new ApiException(403, "Use a merchant account to sign in here.");
-        return result;
-    }
+    // The role is checked before a session cookie is issued.
+    public Task<AuthResponse> Login(LoginRequest r, CancellationToken ct) => auth.Login(r, ct, Role.Merchant);
 
     [Authorize(Roles = "Merchant"), HttpGet("me")]
     public Task<MerchantDashboardDto> Me(CancellationToken ct) => merchants.Dashboard(UserId, ct);
@@ -59,6 +55,9 @@ public class MerchantsController(MerchantService merchants, IAuthService auth, I
 
     [HttpGet("offers")]
     public Task<List<MerchantOfferDto>> Offers(MerchantServiceKind? service, CancellationToken ct, int page = 1, Guid? categoryId = null, string? search = null) => merchants.Offers(service, page, ct, categoryId, search);
+
+    [HttpGet("stores")]
+    public Task<List<MerchantStoreDto>> Stores(MerchantServiceKind? service, CancellationToken ct) => merchants.Stores(service, ct);
 
     [HttpGet("ride-areas")]
     public Task<List<RideMerchantAreaDto>> RideAreas(CancellationToken ct, int page = 1) => merchants.RideAreas(page, ct);

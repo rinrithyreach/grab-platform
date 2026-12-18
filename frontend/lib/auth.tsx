@@ -4,9 +4,10 @@
  * Shares ONE api client (from lib/api.ts) across the app so the login token
  * is reused by every page.
  *
- * The login is saved in sessionStorage, so refreshing the page keeps you logged in,
- * and closing the tab logs you out. (A demo trade-off: any script on the page could
- * read sessionStorage, so a real app would use secure cookies instead.)
+ * The short-lived access token is saved in sessionStorage, so refreshing the page keeps
+ * you logged in. Staying signed in for longer uses an HttpOnly renewal cookie that page
+ * scripts cannot read: shortly before the token expires it is renewed, and a new tab
+ * continues the browser's latest sign-in. Signing out ends the renewal as well.
  *
  * Private account data is scoped immediately when the session changes and is
  * synchronized by AccountSync. Public views poll the API independently.
@@ -34,6 +35,14 @@ interface AuthValue {
 
 const AuthContext = createContext<AuthValue | null>(null);
 const SESSION_KEY = "grab-session";
+// Not a secret: only says this browser holds a renewal cookie, so guests skip the resume request.
+const RENEWABLE_KEY = "grab-renewable";
+function markRenewable(on: boolean) {
+  try { if (on) window.localStorage.setItem(RENEWABLE_KEY, "1"); else window.localStorage.removeItem(RENEWABLE_KEY); } catch { /* storage blocked */ }
+}
+function hasRenewable() {
+  try { return window.localStorage.getItem(RENEWABLE_KEY) === "1"; } catch { return false; }
+}
 const subscribeHydration = () => () => {};
 const getHydrated = () => true;
 const getServerHydrated = () => false;
@@ -75,25 +84,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => api.subscribeSession((session) => {
     selectLocalAccount(session?.user.id ?? null);
     saveSession(session);
+    if (session?.refreshExpiresAt) markRenewable(true);
     setUser(session?.user ?? null);
   }), [api]);
 
+  // Renew a minute before the token expires; if that is impossible, sign out at expiry.
+  // One timer does both in order, because background tabs may run late timers together.
+  // A successful renewal changes `user`, which reschedules this effect.
   useEffect(() => {
     const session = api.getSession();
     if (!session) return;
-    const timer = setTimeout(() => api.logout(), Math.max(0, Date.parse(session.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
+    let stopped = false;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const left = () => Date.parse(session.expiresAt) - Date.now();
+    const timer = setTimeout(async () => {
+      if (session.refreshExpiresAt && await api.renew()) return;
+      if (stopped) return;
+      expiry = setTimeout(() => { if (api.getSession()?.accessToken === session.accessToken) api.logout(); }, Math.max(0, left()));
+    }, Math.max(0, left() - (session.refreshExpiresAt ? 60_000 : 0)));
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(expiry); };
   }, [api, user]);
 
-  // On first load: restore a saved login. The backend is only contacted if there is one.
+  // On first load: restore a saved login, or continue a renewable one. The backend is
+  // only contacted if this tab or browser has signed in before.
   useEffect(() => {
     let cancelled = false;
     const ctrl = new AbortController();
     const saved = readSession();
     const restored = saved ? api.restoreSession(saved) : false;
     if (saved && !restored) saveSession(null); // expired
+    // A refreshed tab renews its own account; a brand-new tab continues the latest sign-in.
+    const savedId = saved && typeof saved.user?.id === "string" && saved.refreshExpiresAt ? saved.user.id : undefined;
+    const resume = !restored && (savedId || (!saved && hasRenewable()));
 
-    const restore = restored && saved
+    const restore = resume
+      ? api.resume(savedId).then((u) => { if (!cancelled && u) setOnline(true); })
+      : restored && saved
       ? api.refreshMe(ctrl.signal).then(
           () => { if (!cancelled && api.getSession()?.accessToken === saved.accessToken) setOnline(true); },
           (err) => {
@@ -145,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .then(worker=>worker?.pushManager.getSubscription()).then(sub=>sub?.endpoint===endpoint && sub.unsubscribe()).catch(()=>{});
         }
       } catch { /* Browser storage may be unavailable. */ }
+      markRenewable(false);
       api.logout(); saveSession(null); setUser(null);
     },
   }), [api, user, ready, online, checkOnline]);

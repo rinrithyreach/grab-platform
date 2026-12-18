@@ -73,6 +73,16 @@ npm run dev
 ```
 Open `http://localhost:3000` for the customer application. NEXT_PUBLIC_API_URL is a public URL, never a secret.
 
+## Optional settings
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `SampleCatalog:SeedOnStartup` | `true` in Development | Adds the six sample restaurants (fixed IDs, menus, photos and deals) when they are missing. |
+| `SampleCatalog:OwnerPassword` | none | Set with `dotnet user-secrets` (12–128 characters) to sign in as a sample owner (`+85510900001`–`06`). |
+| `Assistant:Enabled` | `true` | `false` makes the shopping assistant answer on the device only. |
+| `Assistant:Model`, `Assistant:Effort` | `claude-opus-5-5`, `low` | Claude model and effort. Credentials: `ant auth login   # or set ANTHROPIC_API_KEY` on the API host. |
+| `Database:MigrateOnStartup` | `false` | Development only: migrate on startup. Used for throwaway databases in browser tests; use `dotnet ef database update` everywhere else. |
+
 ## Merchant publishing
 
 Live GrabRide tracking uses the additive `RideLiveLocation` migration (`dotnet ef database update --project backend`), applied to the current local database. After accepting, the merchant selects **Share live location** and grants browser GPS access. Customers see the approaching driver on the confirmation and My rides maps. GPS requires HTTPS or localhost and an open driver dashboard; stale positions are labelled paused. Only an assigned merchant/driver can update or stop sharing, and completion/cancellation clears the coordinates. See [API contracts](API_DOCUMENTATION.md) for the GPS endpoints.
@@ -149,13 +159,13 @@ Manual test: register a GrabFood merchant, publish a listing, then in a **separa
 
 ### Browser sessions
 
-The frontend already creates one `createApiClient()` inside `AuthProvider`. Login/register send only `phoneNumber` and `password` as JSON and establish a bearer session; the provider persists that session in sessionStorage so refresh keeps the login, while closing the tab ends it. Logout, expiry and a 401 clear both the client and displayed user. Do not share an authenticated client as a server-side global. Session storage is a demo trade-off; production session hardening is separate work. There is no refresh-token flow or remote logout revocation.
+The frontend already creates one `createApiClient()` inside `AuthProvider`. Login/register send only `phoneNumber` and `password` as JSON and return a 30-minute bearer token, kept in the tab's sessionStorage. They also set an HttpOnly, SameSite=Strict refresh cookie (`grab_rt_<account>`, stored hashed in `RefreshSessions`). `POST /api/auth/session/refresh` and `/resume` require the `X-Requested-With` header. Each refresh replaces the cookie; a replaced cookie used again after 30 seconds revokes that sign-in everywhere. Sign-ins last 14 days without use and at most 30 days (`Jwt:RefreshDays`, `Jwt:RefreshMaxDays`). Logout revokes the cookie on the server; password and role changes end existing sign-ins. Do not share an authenticated client as a server-side global.
 
 The client throws ApiError with status and validation details, aborts requests after a timeout, and checks a readable `/health` response. Signed-in Food/Express/wallet/account demo state now persists through the account-data endpoint; the browser retains a per-account retry cache. `GET /api/sync/status` checks the database and returns its persistent public Storage ID. See [shared setup](../SHARED_SETUP.md), [current API mapping](FRONTEND_ANALYSIS.md) and [implementation plan](IMPLEMENTATION_PLAN.md).
 
 ## Tests
 
-Tests require a real SQL Server reachable with Windows Authentication and permission to create/drop isolated test databases:
+Tests require a real SQL Server and permission to create/drop isolated test databases. Windows Authentication is used by default; set `GRAB_TEST_SQL_CONNECTION` to a server and SQL login without a database (as CI does) to use that instead:
 ```powershell
 $env:GRAB_TEST_SQL_SERVER = 'DESKTOP-DCDNJIN\MSSQLSERVER01'
 dotnet test tests/Grab.Api.Tests --nologo
@@ -164,7 +174,7 @@ npm test
 npm run lint
 npm run build
 ```
-Each API test creates/migrates a unique GrabPlatformTest_UUID database, exercises real HTTP controllers, JWT, services, and SQL, then deletes only its own database. It never drops GrabPlatformDB. Tests generate credentials at runtime. See TEST_RESULTS.md for executed results and limits.
+The model behind the shopping assistant is replaced by a scripted one in tests, so no test calls Claude. Browser tests: `npm run e2e` in `frontend` (see [the walkthrough](../OPERATIONS.md#browser-tests-and-ci)). Each API test creates/migrates a unique GrabPlatformTest_UUID database, exercises real HTTP controllers, JWT, services, and SQL, then deletes only its own database. It never drops GrabPlatformDB. Tests generate credentials at runtime. See TEST_RESULTS.md for executed results and limits.
 
 ## SSMS inspection
 

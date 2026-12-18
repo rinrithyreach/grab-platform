@@ -27,6 +27,16 @@ const csp = [
   ] : []),
 ].join("; ");
 
+/** Merchant IDs of the sample restaurants seeded by backend/Services/SampleCatalog.cs (fixed there). */
+const SAMPLE_RESTAURANTS: Record<string, string> = {
+  "golden-noodle": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a01",
+  "burger-yard": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a02",
+  "rice-bowl": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a03",
+  "pizza-lab": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a04",
+  "sweet-spot": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a05",
+  "green-bowl": "0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a06",
+};
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: process.env.NEXT_PUBLIC_SITE_URL ? [new URL(process.env.NEXT_PUBLIC_SITE_URL).hostname] : [],
@@ -50,11 +60,17 @@ const nextConfig: NextConfig = {
   },
   // Redirect retired storefront URLs before streaming/caching any page content.
   redirects() {
-    return ["/mart", "/store/daily-mart", "/store/home-plus"].map((source) => ({ source, destination: "/express", permanent: false }));
+    return [
+      ...["/mart", "/store/daily-mart", "/store/home-plus"].map((source) => ({ source, destination: "/express", permanent: false })),
+      // The sample restaurants now live in SQL; old links (favourites, receipts, search) open their partner pages.
+      ...Object.entries(SAMPLE_RESTAURANTS).map(([slug, id]) => ({ source: `/store/${slug}`, destination: `/partners/${id}`, permanent: false })),
+    ];
   },
   experimental: {
     agentFeedback: true,
   },
+  // Browser tests build into their own folder so they never replace a normal build or dev server output.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   // Serve photos as AVIF (smallest) or WebP when the browser supports them.
   images: {

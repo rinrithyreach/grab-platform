@@ -7,13 +7,14 @@ import { useT } from "@/lib/i18n";
 import { money } from "@/lib/brand";
 import { matchProducts, understand, type ShoppingQuery } from "@/lib/shopping-assistant";
 import { partnerTotals, usePartnerCart } from "@/lib/partner-cart";
-import type { MerchantOffer } from "@/lib/api";
+import { ApiError, type AssistantChatMessage, type MerchantOffer } from "@/lib/api";
 import { PartnerAddButton } from "@/components/PartnerCartControls";
 import MerchantOfferCard from "@/components/MerchantOfferCard";
 import BackButton from "@/components/BackButton";
 import Icon from "@/components/Icon";
 
-type Turn = { prompt: string; reply: string; query: ShoppingQuery; offers: MerchantOffer[]; hasMore: boolean };
+/** source: who answered: Claude on the server, or the on-device model when Claude is unavailable. */
+type Turn = { prompt: string; reply: string; query: ShoppingQuery; offers: MerchantOffer[]; hasMore: boolean; source: "claude" | "device" };
 
 export default function AssistantPage() {
   const { user } = useAuth();
@@ -22,8 +23,10 @@ export default function AssistantPage() {
 
 function ShoppingAssistant() {
   const { api, user } = useAuth();
-  const { t, pick } = useT();
+  const { t, pick, lang } = useT();
   const [message, setMessage] = useState("");
+  // null until the server says whether Claude is available; false after it reports unavailable.
+  const [claude, setClaude] = useState<boolean | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,6 +40,12 @@ function ShoppingAssistant() {
     pick("Drinks under $3", "ភេសជ្ជៈ ក្រោម ៣ ដុល្លារ"),
   ];
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api.assistantStatus(ctrl.signal).then(status => { if (!ctrl.signal.aborted) setClaude(status.available); })
+      .catch(() => { if (!ctrl.signal.aborted) setClaude(false); });
+    return () => ctrl.abort();
+  }, [api]);
 
   async function ask(prompt: string) {
     if (!prompt.trim() || busy) return;
@@ -46,6 +55,21 @@ function ShoppingAssistant() {
     setError("");
     try {
       const query = understand(prompt, last?.query);
+      if (claude !== false) {
+        try {
+          const history: AssistantChatMessage[] = turns.slice(-5).flatMap(turn => [{ role: "user", text: turn.prompt }, { role: "assistant", text: turn.reply }]);
+          const answer = await api.assistantChat({ messages: [...history, { role: "user", text: prompt }], lang }, ctrl.signal);
+          if (ctrl.signal.aborted) return;
+          setTurns(old => [...old.slice(-5), { prompt, reply: answer.message, query, offers: answer.products, hasMore: false, source: "claude" }]);
+          setMessage("");
+          return;
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          if (e instanceof ApiError && e.status === 400) throw e;
+          // Unavailable: use the on-device model from now on. Busy (429): only for this message.
+          if (!(e instanceof ApiError) || e.status !== 429) setClaude(false);
+        }
+      }
       const catalogue = new Map<string, MerchantOffer>();
       let limited = false;
       for (let page = 1; page <= 10; page++) {
@@ -73,7 +97,7 @@ function ShoppingAssistant() {
             `${second.title} នៅ ${second.merchant.businessName} មានតម្លៃដូចគ្នា។`));
       }
       if (limited) reply += " " + pick("I checked the latest 240 listings.", "ខ្ញុំបានពិនិត្យផលិតផលថ្មីបំផុត ២៤០។");
-      setTurns(old => [...old.slice(-5), { prompt, reply, query, offers, hasMore }]);
+      setTurns(old => [...old.slice(-5), { prompt, reply, query, offers, hasMore, source: "device" }]);
       setMessage("");
     } catch (e) {
       if (!ctrl.signal.aborted) setError(errorMessage(e, t));
@@ -91,12 +115,15 @@ function ShoppingAssistant() {
     <header className="rounded-3xl bg-brand-soft p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold sm:text-3xl">{pick("Shopping assistant", "ជំនួយការទិញទំនិញ")}</h1>
-        <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-brand">{pick("On-device AI", "AI លើឧបករណ៍")}</span>
+        <span className="rounded-full bg-surface px-3 py-1 text-xs font-bold text-brand">{claude ? "Claude AI" : pick("On-device AI", "AI លើឧបករណ៍")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm">{pick("Tell me what you're looking for. I can compare prices at open partner stores, filter by budget and help you build a cart.",
         "ប្រាប់ខ្ញុំពីផលិតផលដែលអ្នកចង់បាន។ ខ្ញុំអាចប្រៀបធៀបតម្លៃនៅហាងដៃគូ តាមថវិកា និងជួយបន្ថែមទៅកន្ត្រក។")}</p>
-      <p className="mt-2 text-xs text-muted">{pick("Your messages stay in this tab. Prices are per item before delivery and discounts.",
-        "សាររបស់អ្នកនៅតែក្នុងផ្ទាំងនេះ។ តម្លៃក្នុងមួយមុខមិនទាន់រាប់ថ្លៃដឹក និងការបញ្ចុះតម្លៃ។")}</p>
+      <p className="mt-2 text-xs text-muted">{claude
+        ? pick("Your messages are sent to Claude, an AI by Anthropic, to search partner stores. Please don't include personal details. Prices are per item before delivery and discounts.",
+          "សាររបស់អ្នកត្រូវបានផ្ញើទៅ Claude ដែលជា AI របស់ Anthropic ដើម្បីស្វែងរកនៅហាងដៃគូ។ សូមកុំដាក់ព័ត៌មានផ្ទាល់ខ្លួន។ តម្លៃក្នុងមួយមុខមិនទាន់រាប់ថ្លៃដឹក និងការបញ្ចុះតម្លៃ។")
+        : pick("Your messages stay in this tab. Prices are per item before delivery and discounts.",
+          "សាររបស់អ្នកនៅតែក្នុងផ្ទាំងនេះ។ តម្លៃក្នុងមួយមុខមិនទាន់រាប់ថ្លៃដឹក និងការបញ្ចុះតម្លៃ។")}</p>
     </header>
     <form className="card space-y-3 p-4" onSubmit={e => { e.preventDefault(); void ask(message); }}>
       <div className="flex items-center gap-2">
@@ -115,10 +142,14 @@ function ShoppingAssistant() {
       </div>
     </form>
     {error && <p role="alert" className="text-red-600">{error}</p>}
-    {busy && <p role="status" className="text-sm text-muted">{pick("Checking partner stores…", "កំពុងពិនិត្យហាងដៃគូ…")}</p>}
+    {busy && <p role="status" className="text-sm text-muted">{claude !== false ? pick("Claude is checking partner stores…", "Claude កំពុងពិនិត្យហាងដៃគូ…") : pick("Checking partner stores…", "កំពុងពិនិត្យហាងដៃគូ…")}</p>}
     {last && <section className="space-y-4">
       <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-tr-sm bg-brand px-4 py-2 text-white">{last.prompt}</p>
-      <p role="status" className="max-w-3xl font-medium">{last.reply}</p>
+      <div className="max-w-3xl">
+        <p role="status" className="whitespace-pre-line font-medium">{last.reply}</p>
+        <p className="mt-1 text-xs text-muted">{last.source === "claude" ? pick("Answered by Claude. Check prices and options before you order.", "ឆ្លើយដោយ Claude។ សូមពិនិត្យតម្លៃ និងជម្រើសមុនពេលបញ្ជាទិញ។")
+          : pick("Answered on this device.", "ឆ្លើយនៅលើឧបករណ៍នេះ។")}</p>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {last.offers.map(offer => <MerchantOfferCard key={offer.id} compact offer={offer}>
           <PartnerAddButton offer={offer} />

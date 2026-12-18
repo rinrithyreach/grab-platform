@@ -16,6 +16,7 @@ import { LanguagePicker, ThemePicker } from "@/components/SettingsMenu";
 import ProfilePhotoEditor from "@/components/ProfilePhotoEditor";
 import Icon from "@/components/Icon";
 import UseMyLocation from "@/components/UseMyLocation";
+import EmergencyContactForm from "@/components/EmergencyContactForm";
 
 const LABELS: { value: AddressLabel; icon: string }[] = [
   { value: "other", icon: "📍" },
@@ -216,6 +217,8 @@ function CustomerProfilePage() {
           ))}
         </ul>
       </section>
+
+      {user && (user.role === "Customer" || user.role === "Driver") && <EmergencyContactForm key={user.id} />}
 
       {/* Settings */}
       <section className="card mt-4 space-y-4 p-5">

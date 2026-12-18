@@ -12,7 +12,7 @@ namespace Grab.Api.Services;
 /// Customer orders for merchant listings. Prices always come from the database at
 /// checkout, never from the browser, and are copied onto the order lines.
 /// </summary>
-public class OrderService(GrabDbContext db, PlatformSettingsService platform, PromotionService promotions, WalletService wallet)
+public class OrderService(GrabDbContext db, PlatformSettingsService platform, PromotionService promotions, WalletService wallet, ArrivalForecast forecast)
 {
     private const int PageSize = 20;
 
@@ -164,7 +164,8 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             order.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
-        return Dto(order);
+        var arrivals = await forecast.Food([order], ct);
+        return Dto(order) with { Arrival = arrivals.GetValueOrDefault(order.Id) };
     }
 
     internal async Task RequireCustomer(Guid customerId, CancellationToken ct)
@@ -403,7 +404,16 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             var ids = rows.Select(o => o.CustomerId).OfType<Guid>().ToList();
             customers = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         }
-        return new { page, pageSize = PageSize, total, pending, orders = rows.Select(o => Dto(o, customers.GetValueOrDefault(o.CustomerId ?? Guid.Empty), owner: !isMerchant)) };
+        var orders = await WithArrivals(rows, customers, !isMerchant, ct);
+        return new { page, pageSize = PageSize, total, pending, orders };
+    }
+
+    private async Task<List<MerchantOrderDto>> WithArrivals(List<MerchantOrder> rows, Dictionary<Guid, User> customers,
+        bool owner, CancellationToken ct)
+    {
+        var arrivals = await forecast.Food(rows.Where(o => o.Merchant.Service == MerchantServiceKind.GrabFood), ct);
+        return rows.Select(o => Dto(o, customers.GetValueOrDefault(o.CustomerId ?? Guid.Empty), owner)
+            with { Arrival = arrivals.GetValueOrDefault(o.Id) }).ToList();
     }
 
     public async Task<List<MerchantOrderDto>> Mine(Guid customerId, int page, CancellationToken ct)
@@ -412,7 +422,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
         var rows = await db.MerchantOrders.AsNoTracking().Include(x => x.Merchant).Include(x => x.Items).Include(x => x.Refund)
             .Where(x => x.CustomerId == customerId).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
             .Skip((page - 1) * PageSize).Take(PageSize).AsSplitQuery().ToListAsync(ct);
-        return rows.Select(o => Dto(o, owner: true)).ToList();
+        return await WithArrivals(rows, [], true, ct);
     }
 
     public async Task<MerchantOrderDto> Cancel(Guid customerId, Guid id, CancellationToken ct)
@@ -446,7 +456,7 @@ public class OrderService(GrabDbContext db, PlatformSettingsService platform, Pr
             .Skip((page - 1) * PageSize).Take(PageSize).AsSplitQuery().ToListAsync(ct);
         var customerIds = rows.Where(x => x.CustomerId.HasValue).Select(x => x.CustomerId!.Value).Distinct().ToList();
         var customers = await db.Users.AsNoTracking().Where(u => customerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, ct);
-        return rows.Select(o => Dto(o, o.CustomerId.HasValue ? customers.GetValueOrDefault(o.CustomerId.Value) : null)).ToList();
+        return await WithArrivals(rows, customers, false, ct);
     }
 
     public async Task<MerchantOrderDto> MarkReady(Guid userId, Guid id, CancellationToken ct)

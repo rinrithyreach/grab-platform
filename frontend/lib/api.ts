@@ -10,7 +10,8 @@ import type { AdminActivity, AdminProfile, AdminRoles, AdminSettings, AdminTeamM
 export type Role = "Customer" | "Driver" | "Admin" | "Merchant";
 export type RideStatus = "Pending" | "Accepted" | "InProgress" | "Completed" | "Cancelled";
 export interface User { id: string; fullName: string; phoneNumber: string; role: Role; avatarUrl?: string | null }
-export interface AuthResponse { accessToken: string; expiresAt: string; user: User }
+/** `refreshExpiresAt`: present when the server also issued a renewable sign-in cookie (HttpOnly). */
+export interface AuthResponse { accessToken: string; expiresAt: string; user: User; refreshExpiresAt?: string }
 export interface RegisterRequest { phoneNumber: string; password: string }
 export interface AccountData { version: number; data: Record<string, object> }
 // SQL already persists shopping data in grab-shop-v1. Keep that wire format
@@ -95,6 +96,15 @@ export interface CourierInbox {
 export interface MerchantDashboard { profile: MerchantProfile; listings: MerchantListing[] }
 export interface RideMerchantArea { id: string; name: string; address: string; openingHours: string; vehicleType: RideVehicleType }
 export interface MerchantStorefront { merchant: MerchantPublic; listings: MerchantOffer[] }
+export interface AssistantStatus { available: boolean; model: string }
+export interface AssistantChatMessage { role: "user" | "assistant"; text: string }
+/** Products are current store data for the cards the assistant chose; refused = declined by a safety check. */
+export interface AssistantChatReply { message: string; products: MerchantOffer[]; refused: boolean }
+export type StorePromotionKind = "amount" | "percent" | "freeDelivery" | "buyGetFree";
+/** A store-wide automatic deal (no code), as shown on a store card. */
+export interface StorePromotion { kind: StorePromotionKind; value: number; buyQuantity: number; freeQuantity: number; firstOrderOnly: boolean; minSubtotal: number }
+/** A store card: rating is the average of visible reviews, null until the first one. */
+export interface MerchantStore { merchant: MerchantPublic; coverUrl: string; listings: number; fromPrice: number; rating: number | null; reviews: number; promotions: StorePromotion[] }
 /** Pending → Accepted → OnTheWay → Delivered; Rejected (by the store) or Cancelled (by the customer) end it early. */
 export type MerchantOrderStatus = "Pending" | "Accepted" | "OnTheWay" | "Delivered" | "Rejected" | "Cancelled";
 export type OrderPaymentMethod = "Cash" | "Card" | "Wallet";
@@ -116,6 +126,7 @@ export interface MultiCheckout {
 }
 export type StoreQuote = Pick<MerchantOrder, "merchantId" | "merchantName" | "subtotal" | "items" | "discount" | "deliveryFee" | "total" | "distanceKm">;
 export interface FoodProgress { collect?: boolean; planId?: string | null; refundAmount?: number | null;
+  arrival?: { at: string; gps: boolean; samples: number; conditions: boolean } | null;
   estimatedReadyAt?: string | null; readyAt?: string | null; estimatedDeliveryAt?: string | null;
   requiresPin?: boolean; distanceKm?: number | null; expired?: boolean;
 }
@@ -141,6 +152,7 @@ export interface BookRideRequest {
   destinationLatitude: number; destinationLongitude: number; vehicleType?: RideVehicleType;
 }
 export interface Ride extends BookRideRequest {
+  arrivalAt?: string | null;
   pickupPin?: string | null; nextStop?: {name:string;lat:number;lng:number} | null;
   needsPin?: boolean; waypoints?: string | null; shared?: boolean;
   expired?: boolean;
@@ -151,6 +163,34 @@ export interface Ride extends BookRideRequest {
   status: RideStatus; createdAt: string; completedAt: string | null;
   merchantId?: string | null; merchantName?: string | null;
   driverLocation?: RideDriverLocation | null;
+  acceptedAt?: string | null; arrivedAt?: string | null;
+  /** Customer, Guest, Driver, Merchant, Admin or System. */
+  cancelledBy?: string | null; cancelReason?: string | null; cancelledAt?: string | null;
+  /** A late-cancellation or no-show fee. Charged = paid from the wallet, Due = not yet collected, Carried = added to a later fare. */
+  cancellationFee?: number | null; feeStatus?: "Charged" | "Due" | "Carried" | null;
+  /** Earlier unpaid cancellation fees collected with this fare. */
+  carriedFee?: number | null;
+}
+/** What cancelling costs the passenger now. `code` is pending, grace, scheduled, late, fee, guest, closed or partner. */
+export interface RideCancellationQuote {
+  fee: number; code: string; message: string; freeUntil: string | null;
+  arriveBy: string | null; noShowFrom: string | null; noShowFee: number;
+}
+export interface EmergencyContact { name: string; phone: string }
+export interface EmergencyNumber { name: string; number: string }
+export interface SafetyAlertSummary { id: string; status: "Open" | "Acknowledged" | "Resolved"; createdAt: string; handledAt: string | null }
+/** `shareKey` is only sent to passengers: the live trip link is theirs to pass on. */
+export interface RideSafetyStatus {
+  alert: SafetyAlertSummary | null; shareKey: string | null; shareUntil: string | null;
+  contact: EmergencyContact | null; numbers: EmergencyNumber[];
+}
+export interface SosReport { latitude?: number; longitude?: number; accuracy?: number; message?: string }
+export interface SafetyPerson { name: string; phone: string | null }
+export interface AdminSafetyAlert {
+  id: string; rideId: string; reporterRole: "Customer" | "Driver" | "Merchant"; reporter: SafetyPerson; reporterContact: EmergencyContact | null;
+  status: SafetyAlertSummary["status"]; message: string | null; latitude: number | null; longitude: number | null; accuracy: number | null;
+  createdAt: string; updatedAt: string; handledByName: string | null; handledAt: string | null; note: string | null;
+  ride: Ride; passenger: SafetyPerson | null; driver: SafetyPerson | null;
 }
 export interface RideLocation { latitude: number; longitude: number; accuracy: number | null }
 export interface RideDriverLocation extends RideLocation { updatedAt: string }
@@ -200,6 +240,9 @@ export type QueueKind = "merchants" | "support" | "refunds";
 export interface DailyReport { date: string; bookings: number; completed: number; food: number; shop: number; rides: number; parcels: number; refunds: number }
 export interface SupportTicket { id: string; subject: string; message: string; reply: string | null; createdAt: string }
 export interface DriverJobs {
+  arrivals?: Record<string, FoodProgress["arrival"]>;
+  offer?: { id: string; jobId: string; expiresAt: string } | null;
+  serverTime?: string;
   batches?: { firstId: string; secondId: string; extraKm: number; savedKm: number; earnings: number }[];
   pickupMinutes?: Record<string, number>;
   pickupKm?: Record<string, number>;
@@ -249,9 +292,51 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
   let authAttempt = 0;
   const listeners = new Set<(session: AuthResponse | null) => void>();
   function setSession(next: AuthResponse | null) {
-    if (session?.accessToken !== next?.accessToken) sessionVersion++;
+    // Signing out or switching accounts invalidates pending private requests.
+    // A renewed token for the same account does not.
+    if (session?.user.id !== next?.user.id) sessionVersion++;
     session = next;
     listeners.forEach((listener) => listener(next));
+  }
+  // ---------- Renewable sign-in ----------
+  // The refresh token is an HttpOnly cookie this code never sees. The browser sends it only
+  // to the session endpoints, on this site's own origin (the /backend proxy).
+  const sessionPath = (() => { try { return new URL(`${origin}/api/auth/session`, "http://localhost").pathname; } catch { return "/api/auth/session"; } })();
+  const cookieHeaders = { "X-Requested-With": "XMLHttpRequest", "X-Auth-Cookie-Path": sessionPath };
+  const renewable = (s: AuthResponse | null): s is AuthResponse => !!s?.refreshExpiresAt && Date.parse(s.refreshExpiresAt) > Date.now();
+  const expired = (s: AuthResponse) => Date.parse(s.expiresAt) <= Date.now();
+  let renewal: Promise<boolean> | null = null;
+  function sessionCall(action: "refresh" | "resume" | "logout", userId?: string) {
+    return fetch(`${origin}/api/auth/session/${action}`, {
+      method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error", referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(12000),
+      headers: { "Content-Type": "application/json", ...cookieHeaders },
+      body: JSON.stringify(userId ? { userId } : {}),
+    });
+  }
+  /** Gets a new access token for the current account. Parallel callers share one attempt. */
+  function renew(): Promise<boolean> {
+    const current = session;
+    if (!renewable(current)) return Promise.resolve(false);
+    if (renewal) return renewal;
+    const version = sessionVersion;
+    renewal = (async () => {
+      try {
+        const response = await sessionCall("refresh", current.user.id);
+        const same = () => version === sessionVersion && session?.user.id === current.user.id;
+        if (!response.ok) {
+          // The sign-in can no longer be renewed: keep the token until it expires, then sign out.
+          if (same() && (response.status === 401 || response.status === 400)) setSession(expired(current) ? null : { ...current, refreshExpiresAt: undefined });
+          return false;
+        }
+        const next = await response.json() as AuthResponse;
+        if (!same() || next?.user?.id !== current.user.id || typeof next.accessToken !== "string") return false;
+        setSession(next);
+        return true;
+      } catch { return false; } // offline: keep the current token; a later request tries again
+      finally { renewal = null; }
+    })();
+    return renewal;
   }
   const attempts = new Map<string,string>();
   // Keep only a digest and a random request ID. A lost response can be retried across a reload.
@@ -272,8 +357,11 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     }
     return { id, clear() { attempts.delete(key); if (sha) try { sessionStorage.removeItem(key); } catch {} } };
   }
-  async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal, authenticated = true, extraHeaders?: Record<string, string>): Promise<T> {
-    if (session && Date.parse(session.expiresAt) <= Date.now()) setSession(null);
+  /** `cookies`: sign-in responses set the HttpOnly renewal cookie, so they must not omit credentials. */
+  async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal, authenticated = true, extraHeaders?: Record<string, string>, cookies = false, retried = false): Promise<T> {
+    // Renew a minute early so a request does not start with a token about to expire.
+    if (authenticated && renewable(session) && Date.parse(session.expiresAt) - Date.now() < 60_000) await renew();
+    if (session && expired(session)) setSession(null);
     const requestToken = authenticated ? session?.accessToken : undefined;
     const version = sessionVersion;
     const timeout = AbortSignal.timeout(12000);
@@ -281,15 +369,19 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     const attempt = method === "POST" && /^\/api\/(?:(?:rides|orders)(?:\/guest)?|orders\/multi|deliveries|wallet\/topups|plus\/(?:pay|trips|meals))$/.test(path)
       ? await submission(path,body,authenticated ? session?.user.id ?? "anon" : "guest") : null;
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
-      method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store", credentials: "omit",
+      method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store", credentials: cookies ? "same-origin" : "omit",
       redirect: "error", referrerPolicy: "no-referrer",
       headers: { ...(body === undefined || multipart ? {} : { "Content-Type": "application/json" }),
         ...(attempt ? { "Idempotency-Key":attempt.id } : {}),
+        ...(cookies ? cookieHeaders : {}),
         ...extraHeaders,
         ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}) },
       body: body === undefined ? undefined : multipart ? body as FormData : JSON.stringify(body),
     });
     if (!response.ok) {
+      // A rejected token is checked before the request runs, so renewing and retrying once is safe.
+      if (authenticated && response.status === 401 && requestToken && !retried && session?.accessToken === requestToken && await renew())
+        return request<T>(path, method, body, signal, authenticated, extraHeaders, cookies, true);
       if (authenticated && response.status === 401 && session?.accessToken === requestToken) setSession(null);
       const payload: unknown = await response.json().catch(() => null);
       const problem = payload && typeof payload === "object" ? payload as ApiProblem : { title: response.statusText };
@@ -305,7 +397,7 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
   async function authenticate(path: string, body: unknown) {
     const attempt = ++authAttempt;
     const version = sessionVersion;
-    const result = await request<AuthResponse>(path, "POST", body, undefined, false);
+    const result = await request<AuthResponse>(path, "POST", body, undefined, false, undefined, true);
     if (attempt !== authAttempt || version !== sessionVersion)
       throw new DOMException("This sign-in attempt was cancelled.", "AbortError");
     setSession(result);
@@ -313,7 +405,8 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
   }
   async function changeAdminAccount(path: string, method: string, body?: unknown) {
     const token = session?.accessToken;
-    const result = await request<{ profile: AdminProfile; session: AuthResponse }>(path, method, body);
+    // Security changes end the old renewable sign-in; the response carries a new cookie.
+    const result = await request<{ profile: AdminProfile; session: AuthResponse }>(path, method, body, undefined, true, undefined, true);
     if (session?.accessToken === token && session?.user.id === result.session.user.id) setSession(result.session);
     return result.profile;
   }
@@ -432,6 +525,13 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     },
     merchantOffers: async (service?: MerchantServiceKind, page = 1, signal?: AbortSignal, categoryId?: string) =>
       (await request<MerchantOffer[]>(`/api/merchants/offers?page=${page}${service ? `&service=${encodeURIComponent(service)}` : ""}${categoryId ? `&categoryId=${encodeURIComponent(categoryId)}` : ""}`, "GET", undefined, signal)).map(withImage),
+    assistantStatus: (signal?: AbortSignal) => request<AssistantStatus>("/api/assistant", "GET", undefined, signal),
+    assistantChat: async (body: { messages: AssistantChatMessage[]; lang: "en" | "km" }, signal?: AbortSignal) => {
+      const reply = await request<AssistantChatReply>("/api/assistant/chat", "POST", body, signal);
+      return { ...reply, products: reply.products.map(withImage) };
+    },
+    stores: async (service: Exclude<MerchantServiceKind, "GrabRide">, signal?: AbortSignal) =>
+      (await request<MerchantStore[]>(`/api/merchants/stores?service=${service}`, "GET", undefined, signal, false)).map((store) => ({ ...store, coverUrl: assetUrl(store.coverUrl) })),
     merchantStorefront: async (id: string, signal?: AbortSignal) => {
       const data = await request<MerchantStorefront>(`/api/merchants/${encodeURIComponent(id)}`, "GET", undefined, signal);
       return { ...data, listings: data.listings.map(withImage) };
@@ -447,7 +547,31 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     cancelOrder: (id: string) => request<MerchantOrder>(`/api/orders/${encodeURIComponent(id)}/cancel`, "POST"),
     merchantOrders: (page = 1, signal?: AbortSignal) => request<MerchantOrder[]>(`/api/merchants/orders?page=${page}`, "GET", undefined, signal),
     updateMerchantOrder: (id: string, status: MerchantOrderStatus, details?: { preparationMinutes?: number; deliveryPin?: string }) => request<MerchantOrder>(`/api/merchants/orders/${encodeURIComponent(id)}/status`, "POST", { status, ...details }),
-    logout: () => { authAttempt++; setSession(null); },
+    logout: () => {
+      authAttempt++;
+      // End the renewable sign-in too; it works even after the access token has expired.
+      if (renewable(session)) void sessionCall("logout", session.user.id).catch(() => {});
+      setSession(null);
+    },
+    /** Renew the current access token now (used shortly before it expires). */
+    renew,
+    /**
+     * Continue a renewable sign-in in a tab that has no valid access token:
+     * `userId` renews that account (a refreshed tab); without it, the browser's most
+     * recent sign-in is used (a new tab). Resolves to null when there is none.
+     */
+    resume: async (userId?: string) => {
+      const attempt = ++authAttempt;
+      const version = sessionVersion;
+      try {
+        const response = await sessionCall(userId ? "refresh" : "resume", userId);
+        if (!response.ok) return null;
+        const next = await response.json() as AuthResponse;
+        if (attempt !== authAttempt || version !== sessionVersion || session || typeof next?.accessToken !== "string" || (userId && next.user?.id !== userId)) return null;
+        setSession(next);
+        return next.user;
+      } catch { return null; }
+    },
     subscribeSession: (listener: (session: AuthResponse | null) => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -513,7 +637,17 @@ export function createApiClient(baseUrl = process.env.NEXT_PUBLIC_API_URL || "/b
     bookGuestRide: (ride: BookRideRequest, contact: GuestRideContact) => request<{ ride: Ride; accessToken: string }>("/api/rides/guest", "POST", { ride, ...contact }, undefined, false),
     guestRide: (id: string, token: string, signal?: AbortSignal) => request<Ride>(`/api/rides/guest/${encodeURIComponent(id)}`, "GET", undefined, signal, false, { "X-Guest-Ride-Token": token }),
     cancelGuestRide: (id: string, token: string) => request<Ride>(`/api/rides/guest/${encodeURIComponent(id)}/cancel`, "POST", undefined, undefined, false, { "X-Guest-Ride-Token": token }),
-    updateRideStatus: (id: string, status: RideStatus, pin?: string) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/status`, "PATCH", { status, ...(pin && {pin}) }),
+    updateRideStatus: (id: string, status: RideStatus, pin?: string, extra?: { reason?: string; acceptFee?: number }) =>
+      request<Ride>(`/api/rides/${encodeURIComponent(id)}/status`, "PATCH", { status, ...(pin && {pin}), ...extra }),
+    rideCancellation: (id: string, signal?: AbortSignal) => request<RideCancellationQuote>(`/api/rides/${encodeURIComponent(id)}/cancellation`, "GET", undefined, signal),
+    rideAtPickup: (id: string) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/at-pickup`, "POST"),
+    rideSafety: (id: string, signal?: AbortSignal) => request<RideSafetyStatus>(`/api/rides/${encodeURIComponent(id)}/sos`, "GET", undefined, signal),
+    raiseSos: (id: string, report: SosReport) => request<RideSafetyStatus>(`/api/rides/${encodeURIComponent(id)}/sos`, "POST", report),
+    emergencyContact: (signal?: AbortSignal) => request<{ contact: EmergencyContact | null }>("/api/safety/contact", "GET", undefined, signal),
+    saveEmergencyContact: (contact: { name: string; phone: string }) => request<{ contact: EmergencyContact | null }>("/api/safety/contact", "PUT", contact),
+    adminSafety: (all: boolean, signal?: AbortSignal) => request<AdminSafetyAlert[]>(`/api/admin/safety${all ? "?all=true" : ""}`, "GET", undefined, signal),
+    handleSafetyAlert: (id: string, action: "acknowledge" | "resolve", note?: string) =>
+      request<SafetyAlertSummary>(`/api/admin/safety/${encodeURIComponent(id)}`, "POST", { action, ...(note && { note }) }),
     updateRideLocation: (id: string, location: RideLocation, signal?: AbortSignal) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/location`, "PATCH", location, signal),
     stopRideLocation: (id: string, signal?: AbortSignal) => request<Ride>(`/api/rides/${encodeURIComponent(id)}/location`, "DELETE", undefined, signal),
     availableDrivers: () => request<Driver[]>("/api/drivers/available"),

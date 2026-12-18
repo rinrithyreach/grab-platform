@@ -202,3 +202,107 @@ Enable **Use my location** on two available driver accounts before placing a new
 Set one restaurant’s pickup to 11.563, 104.921. Place two immediate food orders with delivery points at 11.580, 104.921 and 11.585, 104.921. Accept both, request a driver for each and mark both ready. On **Driver**, look for **Two ready orders · one pickup**. Compare the estimated distance saved and combined delivery fees, then choose **Accept both deliveries**.
 
 The server considers pairs from the same restaurant in the available job list. The two destinations must be within 2 km of each other, add at most 1 km to the second customer’s direct trip and save at least 0.1 km in total. These are straight-line estimates. The claim endpoint rechecks availability before assigning both together. Confirm each pickup, follow the nearer stop first and complete each handoff using its own PIN. Each delivery has separate cash collection, tracking and issue controls. A failed handoff still requires return confirmation. Delivering or releasing just one order leaves the driver busy until the other assignment ends.
+
+## 15. Sessions, ride safety, SQL restaurants, Claude assistant and browser tests
+
+On the API host, run `dotnet ef database update --project backend` from the repository root and restart the API. The `RefreshSessions` and `RideSafety` migrations only add tables and columns, so existing accounts, rides and orders are kept. Run `npm ci` in `frontend` as well, because it adds the Playwright test runner.
+
+### Stay signed in
+
+Sign in, close the tab and open the site in a new tab. You are still signed in. The 30-minute access token stays in the tab. An HttpOnly cookie (`grab_rt_<account>`) renews it quietly. The cookie is replaced on every use and lasts 14 days without use, or at most 30 days after you signed in. If an old cookie is used again more than 30 seconds after it was replaced, that sign-in is ended on every device. **Log out** revokes the cookie on the server. A password change or role change also ends existing sign-ins.
+
+### Ride cancellations, no-shows and SOS
+
+1. **Cancelling.** A passenger can cancel for free:
+   - while no driver has accepted;
+   - for two minutes after a driver accepts;
+   - when the driver is late (more than 10 minutes after accepting, or 5 minutes after a scheduled pickup);
+   - on a scheduled ride, until 5 minutes before pickup.
+
+   Otherwise the fee is $0.50 for a motorcycle, $0.75 for a rickshaw and $1.50 for a car, never more than the fare. **Cancel ride** shows the exact fee and asks for a confirmation. If the fee changes while the dialog is open, for example because the free minutes ran out, the API refuses the cancellation and the dialog shows the new fee. The fee comes from the demo wallet and goes to the driver. If the wallet is short, it is added to the next ride. It is removed again if that ride is cancelled too.
+2. **No-show.** The driver chooses **I've arrived at the pickup point**. If they shared a location in the last two minutes, it must be within 0.5 km of the pickup. After a five-minute wait (counted from the scheduled time for a later pickup), **Passenger didn't come** becomes available. A second confirmation cancels the ride and charges the passenger the fee.
+3. **SOS.** The red **SOS** button shows during a ride and for 30 minutes after it ends. It lists the Cambodian emergency numbers: police 117, ambulance 119 and fire 118.
+   - **Alert the safety team** sends the position first without GPS, then updates it with the GPS fix. Pressing again sends a newer position.
+   - Passengers can also share a live trip link, or call or text the emergency contact saved under **Profile → Emergency contact**.
+   - The driver or passenger on the other side is never told.
+4. **Handling alerts.** Administrators with ride viewing access see the alerts under **Admin → Rides**, refreshed every 10 seconds, with a map link. Administrators with ride management access can acknowledge an alert, or resolve it with a note. Each action is recorded in the admin audit log.
+
+### Sample restaurants in SQL
+
+In Development, the API adds the six sample restaurants to the database on startup:
+- menus, sizes, add-on groups and photos;
+- their deals: 20% off a first order at Golden Noodle House, free delivery at Rice & Co., and buy 2, get 1 free at The Sweet Spot.
+
+Existing restaurants are left alone, and later starts skip them. **Food** now lists every approved restaurant from `GET /api/merchants/stores`. Ratings come from real reviews and show **New** until the first one. Old `/store/<slug>` links (favourites, receipts, search) redirect to the matching `/partners/<id>` storefront. Orders, stock, kitchen tracking and refunds work as for any partner.
+
+- The owners' phone numbers are `+85510900001` to `+85510900006`. To sign in as an owner and run the kitchen, set a password first with `dotnet user-secrets set SampleCatalog:OwnerPassword '<12-128 characters>' --project backend`, then restart the API. Without it the owner accounts have random passwords nobody knows.
+- Set `SampleCatalog:SeedOnStartup` to `false` to skip seeding. It is off by default outside Development.
+
+### AI shopping assistant with Claude
+
+**Home → AI shopping assistant** (`/assistant`) asks Claude Opus 5.5 (`claude-opus-5-5`) on the API. It uses the Messages API tool runner of the official Anthropic C# SDK, with two tools that query SQL:
+- `search_products` searches published products and returns prices, sizes, add-ons, stock and whether the store is open now;
+- `show_products` picks the cards shown under the answer.
+
+The cards are reloaded from the database, so prices and stock are current. Each message is answered in one to five model calls. Low effort keeps it quick.
+
+1. On the API host, sign in once: `ant auth login   # or set ANTHROPIC_API_KEY`. The SDK reads the saved profile or the key itself. Never put a key in `appsettings.json`.
+2. Reload `/assistant`. After a failed attempt the API waits up to two minutes before trying Claude again. The page badge changes from **On-device AI** to **Claude AI**.
+
+Without credentials, or when a call fails, the API answers `503` and stops trying for two minutes. The page then answers with the on-device model, as before. Set `Assistant:Enabled` to `false` to always use the on-device model. Other settings are `Assistant:Model`, `Assistant:Effort` (`low` by default), `Assistant:MaxTokens`, `Assistant:MaxIterations` and `Assistant:TimeoutSeconds`.
+
+Privacy and cost:
+- The visible conversation (the last five exchanges) is sent to Anthropic, and the page says so. The API stores nothing and does not log message text.
+- Each account can send 8 messages a minute. Guests share 30 a minute per network address; behind the Next.js proxy that is the frontend server, so all guests share it.
+- Server-side refusal fallback is turned on. If a safety check declines a request, the API retries it on Anthropic's recommended fallback model within the same call. A request that is still refused gets a short polite answer.
+
+Claude Managed Agents could host this assistant instead. Anthropic would run the loop and the sandbox, and it is in beta. The Messages API was chosen because the only tools are database lookups inside our API.
+
+### Browser tests and CI
+
+Run the browser tests from `frontend` with `npm run e2e`. Run `npx playwright install chromium` once beforehand. Each run:
+1. builds the API in the temp folder and the site into `.next-e2e`;
+2. starts them on ports 5100 and 3100, so a normal dev setup on 5000 and 3000 keeps running;
+3. creates a throwaway `GrabPlatformE2E_<id>` database, which the API migrates and seeds on startup;
+4. runs every test at desktop and phone (Pixel 7) sizes;
+5. drops the database.
+
+The tests cover the SQL restaurants, deals, filters, old links and adding to the cart; staying signed in after a reload and in a new tab; the on-device assistant; and cancelling a ride with the free-cancellation notice.
+
+- By default the run signs in to SQL Server on `localhost` with Windows authentication. Set `GRAB_E2E_SQL_SERVER='localhost\MSSQLSERVER01'` for a named instance.
+- Set `GRAB_E2E_SQL_CONNECTION` to use a SQL login instead. It names the server and login only, without a database.
+- `E2E_SKIP_BUILD=1` reuses the last site build, and `GRAB_E2E_KEEP_DATABASE=1` keeps the database to look at afterwards.
+- If a run stops before its servers are up, its `GrabPlatformE2E_<id>` database can be left behind. Drop it with `dotnet run e2e/drop-database.cs -- "<connection string with Database=GrabPlatformE2E_<id>>"`. The script refuses any other database name.
+
+`.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand:
+- the API tests, against a SQL Server 2022 container (`GRAB_TEST_SQL_CONNECTION`);
+- the frontend lint, type check, unit tests and production build;
+- then the Playwright tests against a second container.
+
+Reports are uploaded when a job fails.
+
+## 16. Live operations and dispatch
+
+Restart the API and frontend with the migrations from section 15 already applied. This phase needs no new migration or provider key. For the demo, open separate browser profiles for an administrator, a customer and two drivers.
+
+### Follow a booking
+
+1. Sign in to `/admin?section=live`. The console refreshes every five seconds while visible. Each layer uses its own viewing permission. Rides also grants the SOS layer. Order management is required to change the GrabFood traffic and rain report.
+2. On both drivers' `/driver` pages, select **Use my location** over HTTPS or localhost. Allow location access, keep the pages visible and use the same vehicle type. The drivers appear in **Available drivers**. Their matching positions expire after two minutes. **Stop matching** clears the position.
+3. Book a ride within 10 km of both drivers for their vehicle type. Alternatively, accept a food order as its restaurant and request a driver. The restaurant must have a pickup location. Scheduled rides open 15 minutes before pickup. Restaurants can request a driver within 30 minutes of scheduled delivery.
+4. The selected driver sees a 30-second offer. Choose **Pass** or wait for it to expire. The next available eligible driver gets an offer. Accept it and watch the queue change. Each driver has at most one active offer. The app tries each driver once per open job. The normal jobs list, batch acceptance and merchant dispatch stay available throughout. SQL checks the current job and driver when someone accepts.
+5. Share the assigned driver's location on the trip. Select a map marker to see records in that area or choose a location in the queue to zoom in. **Open record** goes to the matching admin table. **SOS alerts** opens the safety queue. A missing location leaves a record in the list. Street tiles require internet access.
+
+### Read the estimates
+
+GrabFood uses preparation time, scheduled delivery and distance. For each restaurant it compares the original delivery estimates at pickup with completion times on similar unscheduled deliveries in the last 30 days. It checks up to 500 recent deliveries across the restaurants in the request, takes up to 40 comparable trips per restaurant and needs at least three valid samples to apply a bounded median correction. GPS fixes less than 30 seconds old replace the full trip distance with the remaining straight-line distance. The estimate is separate from the stored delivery target. Collection orders keep their collection times.
+
+Under **GrabFood road conditions**, a dispatcher can report traffic and rain for the city. Busy traffic adds 20% to the travel time, heavy traffic adds 50%, and rain multiplies the result by 1.15. Choose normal traffic and clear rain to remove an adjustment. Reports expire after an hour and changes appear in **Activity log**. These are manual inputs. GrabRide uses a fresh GPS fix, vehicle speed and remaining stops to estimate arrival at pickup or the destination.
+
+### Map and service limits
+
+- The map shows approximate 550 m areas. It uses a recent shared GPS point when available and labels the pickup when GPS is absent or stale. Each layer displays up to 200 records. No addresses, contact information, PINs or SOS messages are returned by the map endpoint.
+- The delay filter flags unmatched rides five minutes after the requested time, late ride pickups, late food delivery or preparation, parcel pickups over 15 minutes late and missed recipient windows. Incidents include unresolved SOS reports, food delivery problems and failed parcel stops.
+- Matching runs when dispatch changes and every five seconds. It considers travel, time until pickup, recent workload and how long the booking has waited. Nearby positions, offer history and active road reports live in memory on one API host. A restart clears them. Assignments and audit records remain in SQL.
+- `GET /api/driver-jobs` returns the current offer and server time. `POST /api/driver-jobs/offers/{offerId}/pass` passes the caller's current offer. `GET /api/admin/live-operations` returns the permitted layers. `POST /api/admin/live-operations/conditions` takes `traffic` (Normal, Busy or Heavy) and a boolean `rain`.
+- Run `dotnet test tests/Grab.Api.Tests` from the project root. In `frontend`, run `npm run e2e -- dispatch.spec.ts` for the driver and admin flow on desktop and mobile. The browser tests create the administrator in the disposable test database.

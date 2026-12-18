@@ -19,7 +19,7 @@ public class CommerceService(GrabDbContext db) : ICommerceService
         var ride = await CompletedOwnRide(userId, rideId, ct);
         if (ride.CoRiderId != null) throw new ApiException(409,"Shared rides use split cash fares.");
         if (await db.Payments.AnyAsync(x => x.RideId == rideId, ct)) throw new ApiException(409, "Ride already paid.");
-        var p = new Payment { RideId = ride.Id, Amount = ride.Fare };
+        var p = new Payment { RideId = ride.Id, Amount = ride.Fare + (ride.CarriedFee ?? 0) };
         db.Payments.Add(p);
         await db.SaveChangesAsync(ct);
         return p.Dto();

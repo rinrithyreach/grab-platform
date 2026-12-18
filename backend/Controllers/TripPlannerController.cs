@@ -90,7 +90,7 @@ public sealed class TripPlannerController(GrabDbContext db, PlatformSettingsServ
         }
         for (int n = 0; n < plan.Count; n++)
         {
-            db.Rides.Add(new Ride
+            var ride = new Ride
             {
                 CustomerId = UserId,
                 PickupLocation = a.Name,
@@ -109,7 +109,10 @@ public sealed class TripPlannerController(GrabDbContext db, PlatformSettingsServ
                 Waypoints = plan.Stops.Count > 2 ? System.Text.Json.JsonSerializer.Serialize(plan.Stops.Skip(1).SkipLast(1).Select(s => new RideWaypoint(s.Name, s.Lat, s.Lng))) : null,
                 RoadKm = price.Road ? price.Km : null,
                 TripMinutes = price.Minutes
-            });
+            };
+            // Earlier unpaid cancellation fees are collected with the first trip of the plan.
+            if (n == 0) await RideService.CarryDueFees(db, UserId, ride, ct);
+            db.Rides.Add(ride);
         }
         await db.SaveChangesAsync(ct);
         return StatusCode(201, new { matched = false });

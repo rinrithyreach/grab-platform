@@ -15,6 +15,9 @@ import LoginRequired from "@/components/LoginRequired";
 import BackButton from "@/components/BackButton";
 import CustomerRideTracking from "@/components/CustomerRideTracking";
 import MerchantRideNavigation from "@/components/MerchantRideNavigation";
+import RideCancelButton from "@/components/RideCancelButton";
+import RideSos from "@/components/RideSos";
+import { feeLines } from "@/lib/ride-safety";
 
 const BADGE: Record<RideStatus, string> = {
   Pending: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
@@ -185,6 +188,8 @@ function MyRidesContent() {
                   <ScheduledPickup ride={r} />
                   <p className="text-sm text-muted">{new Date(r.createdAt).toLocaleString(dateLocale)}</p>
                   {r.merchantName && <p className="mt-1 text-sm text-brand">{t("ride.acceptedByMerchant", { name: r.merchantName })}</p>}
+                  {r.status === "Accepted" && r.arrivedAt && user?.role === "Customer" && <p role="status" className="mt-1 text-sm font-semibold text-brand">📍 {pick("Your driver is at the pickup point.", "អ្នកបើកបររបស់អ្នកនៅទីតាំងទទួលហើយ។")}</p>}
+                  {feeLines(r, pick, money).map((line) => <p key={line} className="mt-1 text-sm text-muted">{line}</p>)}
                   {(r.vehicle || r.vehicleType || (r.driverName && r.status !== "Pending")) && (
                     <p className="mt-1 text-sm text-muted">
                       {r.vehicle && <>{VEHICLE[r.vehicle].emoji} {t(VEHICLE[r.vehicle].name)}</>}
@@ -207,8 +212,10 @@ function MyRidesContent() {
               {(service?.mode === "demo" || user?.role === "Customer") && <CustomerRideTracking ride={r} demo={service?.mode === "demo"} />}
               {service?.mode === "live" && user?.role === "Driver" && (r.status === "Accepted" || r.status === "InProgress") && <MerchantRideNavigation ride={r} />}
               <div className="mt-4 flex flex-wrap gap-2">
-                {(r.status === "Pending" || r.status === "Accepted") && (
-                  <button className="btn-outline h-9 text-sm" disabled={busy} onClick={() => act(() => service!.cancel(r.id), t("rides.cancelled"))}>
+                {service?.mode === "live" && (user?.role === "Customer" || user?.role === "Driver") && <RideSos ride={r} passenger={user.role === "Customer"} />}
+                {(r.status === "Pending" || r.status === "Accepted") && (service?.mode === "live" && (user?.role === "Customer" || user?.role === "Driver")
+                  ? <RideCancelButton ride={r} role={user.role} onCancelled={() => load().then(() => undefined)} />
+                  : <button className="btn-outline h-9 text-sm" disabled={busy} onClick={() => act(() => service!.cancel(r.id), t("rides.cancelled"))}>
                     {t("rides.cancel")}
                   </button>
                 )}
@@ -216,7 +223,7 @@ function MyRidesContent() {
                   <span className="rounded-full bg-brand-soft px-3 py-1.5 text-sm font-medium text-brand">{t("rides.paid")}</span>
                 ) : (
                   <button className="btn-primary h-9 text-sm" disabled={busy} onClick={() => act(() => service!.pay(r.id), t("rides.paySuccess"))}>
-                    {t("rides.pay", { amount: money(r.fare) })}
+                    {t("rides.pay", { amount: money(r.fare + (r.carriedFee ?? 0)) })}
                   </button>
                 ))}
                 {r.status === "Completed" && (r.driverId || r.merchantId) && !r.reviewed && !reviewed.has(r.id) && reviewing !== r.id && (service?.mode === "demo" || user?.role === "Customer") && (

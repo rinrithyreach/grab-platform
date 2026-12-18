@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { T } from "@/lib/i18n";
-import StoreBrowser from "@/components/StoreBrowser";
+import PartnerStoreBrowser from "@/components/PartnerStoreBrowser";
 import BackButton from "@/components/BackButton";
 import MerchantOffers from "@/components/MerchantOffers";
 
@@ -15,7 +15,7 @@ async function FoodStores({ searchParams }: { searchParams: Search }) {
   const { category } = await searchParams;
   const initial = typeof category === "string" ? category : undefined;
   // Keyed so a new ?category= link re-selects the chip even when the page is reused.
-  return <StoreBrowser key={initial ?? ""} kind="food" initialCategory={initial} />;
+  return <PartnerStoreBrowser key={initial ?? ""} initialCategory={initial} />;
 }
 
 export default function FoodPage({ searchParams }: { searchParams: Search }) {
@@ -27,7 +27,7 @@ export default function FoodPage({ searchParams }: { searchParams: Search }) {
         <Link className="btn-outline" href="/groups"><T k="food.groups" /></Link>
       </div>
       <p className="mt-1 text-muted"><T k="food.subtitle" /></p>
-      <div className="mt-6"><Suspense fallback={<StoreBrowser kind="food" />}><FoodStores searchParams={searchParams} /></Suspense></div>
+      <div className="mt-6"><Suspense fallback={<PartnerStoreBrowser />}><FoodStores searchParams={searchParams} /></Suspense></div>
       <MerchantOffers service="GrabFood" />
     </div>
   );

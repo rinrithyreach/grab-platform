@@ -24,15 +24,13 @@ public sealed class LiveUserId : IUserIdProvider
 
 // Only invalidate previously authorized views. Chat messages, addresses, PINs and
 // other private data always come from the normal permission-checked HTTP endpoints.
-public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matching, ILogger<LiveUpdates> logger)
+public sealed class LiveUpdates(IHubContext<LiveHub> hub, AutomaticDispatch offers, ILogger<LiveUpdates> logger)
 {
     private readonly HashSet<Guid> users = [];
     private readonly HashSet<Guid> merchants = [];
     private readonly HashSet<Guid> drivers = [];
     private readonly HashSet<Guid> groupOrders = [];
     private readonly HashSet<Guid> groups = [];
-    private readonly List<Ride> rides = [];
-    private readonly List<MerchantOrder> jobs = [];
     private bool dispatch;
 
     public void Observe(GrabDbContext db)
@@ -65,7 +63,6 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
                         if (ride.DriverId.HasValue) drivers.Add(ride.DriverId.Value);
                         if (ride.MerchantId.HasValue) merchants.Add(ride.MerchantId.Value);
                         dispatch |= entry.State == EntityState.Added || entry.Property(nameof(ride.Status)).IsModified;
-                        if (ride.Status == RideStatus.Pending && RideDispatch.Open(ride, DateTimeOffset.UtcNow)) rides.Add(ride);
                         break;
                     case MerchantOrder order:
                         groupOrders.Add(order.Id);
@@ -73,8 +70,7 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
                         merchants.Add(order.MerchantId);
                         if (order.DriverId.HasValue) drivers.Add(order.DriverId.Value);
                         dispatch |= entry.Property(nameof(order.DriverRequested)).IsModified || entry.Property(nameof(order.DriverId)).IsModified;
-                        if (order.DriverRequested && order.DriverId == null && order.Status == MerchantOrderStatus.Accepted)
-                            jobs.Add(order);
+                        dispatch |= order.DriverRequested && entry.Property(nameof(order.ReadyAt)).IsModified;
                         break;
                     case ParcelDelivery parcel:
                         users.Add(parcel.CustomerId);
@@ -98,15 +94,10 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
             if (drivers.Count > 0)
                 users.UnionWith(await db.Drivers.Where(d => drivers.Contains(d.Id)).Select(d => d.UserId).ToListAsync());
             if (users.Count > 0) await hub.Clients.Users(users.Select(id => id.ToString()).ToList()).SendAsync("Changed");
-            if (dispatch) await hub.Clients.Group("drivers").SendAsync("Changed");
-            foreach (var ride in rides)
-                await Suggest(db, ride.Id, ride.PickupLatitude, ride.PickupLongitude, ride.VehicleType);
-            foreach (var job in jobs)
+            if (dispatch)
             {
-                var store = await db.Merchants.FindAsync(job.MerchantId);
-                if (store == null) continue;
-                var (lat, lng) = FoodDelivery.Pickup(store);
-                await Suggest(db, job.Id, lat, lng, null, job.ReadyAt ?? job.EstimatedReadyAt);
+                await hub.Clients.Group("drivers").SendAsync("Changed");
+                await offers.Refresh(db, default);
             }
         }
         catch (Exception error)
@@ -115,9 +106,4 @@ public sealed class LiveUpdates(IHubContext<LiveHub> hub, DriverMatching matchin
         }
     }
 
-    private async Task Suggest(GrabDbContext db, Guid jobId, double? lat, double? lng, RideVehicleType? vehicle, DateTimeOffset? ready = null)
-    {
-        var recommended = await matching.Recommend(db, lat, lng, vehicle, ready);
-        if (recommended.HasValue) await hub.Clients.User(recommended.Value.ToString()).SendAsync("NearbyJob", jobId);
-    }
 }

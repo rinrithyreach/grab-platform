@@ -33,11 +33,7 @@ export default function LiveUpdates() {
           },
         }).configureLogging(LogLevel.None).withAutomaticReconnect().build();
         connection.on("Changed", changed);
-        connection.on("NearbyJob", (id: string) => {
-          if (active && api.getSession()?.user.id === owner)
-            window.dispatchEvent(new CustomEvent("grab:offer", { detail: id }));
-          changed();
-        });
+        connection.on("NearbyJob", changed);
         connection.onreconnected(changed);
         connection.onclose(() => { if (active) retry = setTimeout(start, 15000); });
         await connection.start();

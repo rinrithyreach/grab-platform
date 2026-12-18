@@ -51,7 +51,7 @@ export default function NearbyMatching() {
       <p className="mt-1 text-sm text-muted" role="status">{state === "error"
         ? pick("Could not share location. Check permissions and try again.", "មិនអាចចែករំលែកទីតាំង។ សូមពិនិត្យសិទ្ធិហើយសាកម្តងទៀត។")
         : state === "locating" ? pick("Finding your location…", "កំពុងស្វែងរកទីតាំង…")
-        : pick("See nearby pickups and estimated travel times. Suggestions consider vehicle, preparation time and jobs completed in the last hour. Your location refreshes every minute and expires after two minutes.", "បង្ហាញការងារជិតបំផុតមុន។ ការណែនាំផ្អែកលើយានយន្ត ពេលត្រៀម និងការងារដែលបានបញ្ចប់ក្នុងមួយម៉ោង។ ទីតាំងធ្វើបច្ចុប្បន្នភាពរាល់នាទីនៅពេលបើកទំព័រនេះ ហើយផុតកំណត់ក្រោយពីរនាទី។")}</p>
+        : pick("Get 30-second offers within 10 km based on your vehicle, workload and pickup time. Your location refreshes every minute, expires after two minutes and appears by area to authorized dispatch staff.", "ទទួលការផ្តល់ការងារ ៣០ វិនាទី ក្នុងចម្ងាយ ១០ គីឡូម៉ែត្រ តាមយានយន្ត បន្ទុកការងារ និងពេលទទួល។ ទីតាំងធ្វើបច្ចុប្បន្នភាពរាល់នាទី ផុតកំណត់ក្រោយពីរនាទី ហើយបង្ហាញតាមតំបន់ដល់បុគ្គលិកមានសិទ្ធិ។")}</p>
     </div>
     <button type="button" aria-pressed={enabled} className={enabled ? "btn-outline" : "btn-primary"}
       onClick={() => setState(enabled ? "off" : "locating")}>

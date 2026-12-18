@@ -312,6 +312,47 @@ public partial class MerchantService(GrabDbContext db)
                 m.Category == "Rickshaw" ? RideVehicleType.Rickshaw : m.Category == "Classic" ? RideVehicleType.Classic : RideVehicleType.Motorcycle)).ToListAsync(ct);
     }
 
+    /// <summary>Published products at approved stores, in the order asked for; unknown or hidden IDs are left out.</summary>
+    public async Task<List<MerchantOfferDto>> OffersById(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var rows = await db.MerchantListings.AsNoTracking().Include(l => l.Choices).Include(x => x.Merchant)
+            .Where(x => ids.Contains(x.Id) && x.IsPublished && x.Merchant.Approval == "Approved" && x.Merchant.Service != MerchantServiceKind.GrabRide
+                && db.Users.Any(u => u.Id == x.Merchant.UserId && u.IsActive)).ToDictionaryAsync(x => x.Id, ct);
+        return ids.Distinct().Where(rows.ContainsKey).Select(id => Offer(rows[id])).ToList();
+    }
+
+    /// <summary>Approved stores with at least one published listing, for browsing by store rather than by product.</summary>
+    public async Task<List<MerchantStoreDto>> Stores(MerchantServiceKind? service, CancellationToken ct)
+    {
+        if (service is MerchantServiceKind.GrabRide || (service.HasValue && !Enum.IsDefined(service.Value)))
+            throw new ApiException(400, "Choose GrabFood or GrabExpress.");
+        var merchants = await db.Merchants.AsNoTracking()
+            .Where(m => m.Approval == "Approved" && m.Service != MerchantServiceKind.GrabRide && (service == null || m.Service == service)
+                && db.Users.Any(u => u.Id == m.UserId && u.IsActive) && db.MerchantListings.Any(l => l.MerchantId == m.Id && l.IsPublished))
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).Take(200).ToListAsync(ct);
+        var ids = merchants.Select(m => m.Id).ToList();
+        var listings = (await db.MerchantListings.AsNoTracking().Where(l => ids.Contains(l.MerchantId) && l.IsPublished)
+            .Select(l => new { l.MerchantId, l.ImageId, l.Price, l.ShowInSlideshow, l.UpdatedAt }).ToListAsync(ct))
+            .ToLookup(l => l.MerchantId);
+        var ratings = await db.MerchantFeedback.AsNoTracking().Where(f => ids.Contains(f.MerchantId) && !f.IsHidden)
+            .GroupBy(f => f.MerchantId).Select(g => new { g.Key, Average = g.Average(f => (double)f.Rating), Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, ct);
+        var now = DateTimeOffset.UtcNow;
+        var keys = ids.Select(id => id.ToString()).ToList();
+        var promotions = (await db.Promotions.AsNoTracking().Where(p => p.IsActive && p.Code == null && p.ProductId == null && p.StoreId != null
+                && keys.Contains(p.StoreId) && (p.StartsAt == null || p.StartsAt <= now) && (p.EndsAt == null || p.EndsAt > now)).ToListAsync(ct))
+            .ToLookup(p => p.StoreId!);
+        return merchants.Select(m =>
+        {
+            var rows = listings[m.Id].OrderByDescending(l => l.ShowInSlideshow).ThenByDescending(l => l.UpdatedAt).ToList();
+            var rating = ratings.GetValueOrDefault(m.Id);
+            return new MerchantStoreDto(PublicProfile(m), ImageUrl(rows[0].ImageId), rows.Count, rows.Min(l => l.Price),
+                rating is null ? null : Math.Round(rating.Average, 1), rating?.Count ?? 0,
+                promotions[m.Id.ToString()].Select(p => new StorePromotionDto(p.Kind, p.Value, p.BuyQuantity, p.FreeQuantity, p.FirstOrderOnly, p.MinSubtotal)).ToList());
+        }).ToList();
+    }
+
     public async Task<MerchantStorefrontDto> Storefront(Guid id, CancellationToken ct)
     {
         var merchant = await db.Merchants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Approval == "Approved" && db.Users.Any(u => u.Id == x.UserId && u.IsActive), ct)

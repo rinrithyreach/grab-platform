@@ -15,7 +15,13 @@
 
 # next.js
 /.next/
+/.next-e2e/
 /out/
+
+# browser tests (Playwright)
+/test-results/
+/playwright-report/
+/blob-report/
 
 # production
 /build

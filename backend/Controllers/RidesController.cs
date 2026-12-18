@@ -26,7 +26,12 @@ public class RidesController(IRideService rides, GrabDbContext db) : ApiControll
         return CreatedAtAction(nameof(Get), new { id = ride.Id }, ride);
     }
     [HttpPatch("{id:guid}/status"), EnableRateLimiting("food-handoff")]
-    public Task<RideDto> Status(Guid id, StatusRequest r, CancellationToken ct) => rides.Transition(UserId, UserRole, id, r.Status, ct, r.Pin);
+    public Task<RideDto> Status(Guid id, StatusRequest r, CancellationToken ct) => rides.Transition(UserId, UserRole, id, r.Status, ct, r.Pin, r.Reason, r.AcceptFee);
+    /// <summary>What cancelling would cost the passenger now, and when the driver may report a no-show.</summary>
+    [HttpGet("{id:guid}/cancellation")]
+    public Task<RideCancellationDto> Cancellation(Guid id, CancellationToken ct) => rides.Cancellation(UserId, UserRole, id, ct);
+    [HttpPost("{id:guid}/at-pickup"), Authorize(Roles = "Merchant,Driver"), EnableRateLimiting("food-handoff")]
+    public Task<RideDto> AtPickup(Guid id, CancellationToken ct) => rides.ArrivedAtPickup(UserId, UserRole, id, ct);
     public record ArriveAtStop([Required, MaxLength(90)] string Name, double Lat, double Lng);
     [HttpPost("{id:guid}/arrive"), Authorize(Roles = "Merchant,Driver")]
     public async Task<RideDto> Arrive(Guid id, ArriveAtStop input, CancellationToken ct)

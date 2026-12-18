@@ -56,6 +56,8 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
     public DbSet<ConversationPost> ChatPosts => Set<ConversationPost>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<PushNotice> PushNotices => Set<PushNotice>();
+    public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
+    public DbSet<SafetyAlert> SafetyAlerts => Set<SafetyAlert>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -120,6 +122,11 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<WalletTopUp>().HasIndex(x => x.PaymentHash).IsUnique();
         b.Entity<User>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<User>().Property(x => x.SecurityVersion).IsConcurrencyToken();
+        b.Entity<RefreshSession>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<RefreshSession>().HasIndex(x => x.TokenHash).IsUnique();
+        b.Entity<RefreshSession>().HasIndex(x => new { x.UserId, x.FamilyId });
+        // Two tabs refreshing the same token at once: only one replacement wins.
+        b.Entity<RefreshSession>().Property(x => x.ReplacedAt).IsConcurrencyToken();
         b.Entity<UserProfilePhoto>().HasKey(x => x.UserId);
         b.Entity<UserProfilePhoto>().HasOne<User>().WithOne(x => x.ProfilePhoto).HasForeignKey<UserProfilePhoto>(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<UserProfilePhoto>().Property(x => x.ContentType).HasMaxLength(30);
@@ -174,6 +181,8 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<User>().Property(x => x.Email).HasMaxLength(254);
         b.Entity<User>().Property(x => x.FullName).HasMaxLength(120);
         b.Entity<User>().Property(x => x.PhoneNumber).HasMaxLength(30);
+        b.Entity<User>().Property(x => x.EmergencyContactName).HasMaxLength(120);
+        b.Entity<User>().Property(x => x.EmergencyContactPhone).HasMaxLength(16);
         b.Entity<User>().Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
         b.Entity<Driver>().HasIndex(x => x.UserId).IsUnique();
         b.Entity<Driver>().HasIndex(x => x.VehiclePlate).IsUnique();
@@ -203,6 +212,25 @@ public class GrabDbContext(DbContextOptions<GrabDbContext> options) : DbContext(
         b.Entity<Ride>().ToTable(t => t.HasCheckConstraint("CK_Rides_CustomerOrGuest", "[CustomerId] IS NOT NULL OR ([GuestName] IS NOT NULL AND [GuestPhone] IS NOT NULL AND [GuestTokenHash] IS NOT NULL)"));
         b.Entity<Ride>().HasIndex(x => new { x.CustomerId, x.CreatedAt });
         b.Entity<Ride>().HasIndex(x => new { x.DriverId, x.Status });
+        b.Entity<Ride>().Property(x => x.CancelledBy).HasMaxLength(16);
+        b.Entity<Ride>().Property(x => x.CancelReason).HasMaxLength(120);
+        b.Entity<Ride>().Property(x => x.FeeStatus).HasMaxLength(12);
+        b.Entity<Ride>().Property(x => x.CancellationFee).HasPrecision(12, 2);
+        b.Entity<Ride>().Property(x => x.CarriedFee).HasPrecision(12, 2);
+        // Finds a customer's uncollected fees when they book again.
+        b.Entity<Ride>().HasIndex(x => new { x.CustomerId, x.FeeStatus }).HasFilter("[FeeStatus] IS NOT NULL");
+        b.Entity<Ride>().HasIndex(x => x.CarriedToRideId).HasFilter("[CarriedToRideId] IS NOT NULL");
+        b.Entity<SafetyAlert>().HasOne<Ride>().WithMany().HasForeignKey(x => x.RideId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<SafetyAlert>().HasOne<User>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<SafetyAlert>().Property(x => x.ReporterRole).HasMaxLength(16);
+        b.Entity<SafetyAlert>().Property(x => x.Status).HasMaxLength(16);
+        b.Entity<SafetyAlert>().Property(x => x.Message).HasMaxLength(300);
+        b.Entity<SafetyAlert>().Property(x => x.Note).HasMaxLength(300);
+        b.Entity<SafetyAlert>().Property(x => x.HandledByName).HasMaxLength(120);
+        b.Entity<SafetyAlert>().Property(x => x.Version).IsRowVersion();
+        // One unresolved alert per ride and reporter, so repeated presses cannot flood the queue.
+        b.Entity<SafetyAlert>().HasIndex(x => new { x.RideId, x.ReporterId }).IsUnique().HasFilter("[Status] <> 'Resolved'");
+        b.Entity<SafetyAlert>().HasIndex(x => new { x.Status, x.CreatedAt });
         b.Entity<Payment>().HasOne<Ride>().WithOne().HasForeignKey<Payment>(x => x.RideId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Payment>().Property(x => x.Amount).HasPrecision(12, 2);
         b.Entity<Review>().HasOne<Ride>().WithOne().HasForeignKey<Review>(x => x.RideId).OnDelete(DeleteBehavior.Restrict);

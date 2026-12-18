@@ -19,7 +19,7 @@ const quote = await deliveryQuote.json();
 assert.ok(quote.totalFare > 0 && quote.pricingMode === "DemoStraightLineUsd", "The API supplies the parcel fare");
 const { STORES } = await loadLib("catalog", "hours");
 const active = STORES.filter((s) => s.kind === "food");
-const routes = ["/", "/plus", "/plus/trips", "/plus/shopping", "/plus/wallet", "/plus/kitchen", "/plus/bulk", "/plus/scan", "/plus/claims", "/plus/analytics", "/track", "/assistant", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits", ...active.map((s) => `/store/${s.id}`)];
+const routes = ["/", "/plus", "/plus/trips", "/plus/shopping", "/plus/wallet", "/plus/kitchen", "/plus/bulk", "/plus/scan", "/plus/claims", "/plus/analytics", "/track", "/assistant", "/food", "/favorites", "/express", "/deliveries", "/ride", "/rides", "/cart", "/orders", "/profile", "/wallet", "/driver", "/recover", "/security", "/support", "/earnings", "/messages", "/rewards", "/login", "/register", "/merchant", "/merchant/register", "/admin", "/admin/login", "/partners/00000000-0000-0000-0000-000000000000", "/credits"];
 
 for (const route of routes) {
   const response = await fetch(new URL(route, base), { redirect: "manual" });
@@ -64,6 +64,12 @@ for (const route of ["/does-not-exist", "/store/does-not-exist"]) {
 const legacy = await fetch(new URL("/store/daily-mart", base), { redirect: "manual" });
 assert.equal(legacy.status, 307);
 assert.equal(legacy.headers.get("location"), "/express");
+// The sample restaurants are seeded into SQL; their old static pages open the partner storefronts.
+for (const store of active) {
+  const moved = await fetch(new URL(`/store/${store.id}`, base), { redirect: "manual" });
+  assert.equal(moved.status, 307, `/store/${store.id}`);
+  assert.match(moved.headers.get("location") ?? "", /^\/partners\/0b8f7a52-6c1d-4e5a-9a43-5c2f0d1e7a0[1-6]$/, `/store/${store.id} redirect`);
+}
 
 const photos = [...new Set(active.flatMap((s) => s.photo ? [s.photo.src] : []))];
 for (const path of photos) {

@@ -128,6 +128,9 @@ async function setup(t, scheduledFor = null) {
   imports["./MerchantRideNavigation"] = await compile("../components/MerchantRideNavigation.tsx", {
     ...imports, "./RideMap": mapModule,
   });
+  // The real arrival, no-show, cancel and SOS controls render inside the merchant panel.
+  imports["@/lib/ride-safety"] = await compile("../lib/ride-safety.ts");
+  for (const name of ["RideCancelButton", "RidePickupControls", "RideSos"]) imports[`./${name}`] = await compile(`../components/${name}.tsx`, imports);
   const Merchant = (await import(await compile("../components/MerchantRideRequests.tsx", imports))).default;
   const Customer = (await import(await compile("../components/RideBookingConfirmation.tsx", imports))).default;
   const merchantContainer = dom.window.document.getElementById("merchant");

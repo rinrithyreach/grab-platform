@@ -6,7 +6,7 @@ import { useT } from "@/lib/i18n";
 import RideMap from "./RideMap";
 
 export default function CustomerRideTracking({ ride, demo = false }: { ride: Ride; demo?: boolean }) {
-  const { t } = useT();
+  const { t, pick, dateLocale } = useT();
   const [now, setNow] = useState(() => Date.now());
   const active = ride.status === "Pending" || ride.status === "Accepted" || ride.status === "InProgress";
   const location = ride.status === "Pending" || demo ? null : ride.driverLocation;
@@ -42,6 +42,11 @@ export default function CustomerRideTracking({ ride, demo = false }: { ride: Rid
         {t(stale ? "tracking.paused" : "tracking.live")}
       </span>}
     </div>
+    {!stale && ride.arrivalAt && <p className="text-sm font-semibold text-brand">
+      {ride.status === "Accepted" ? pick("Driver arrival", "អ្នកបើកបរមកដល់") : pick("Destination arrival", "មកដល់គោលដៅ")}
+      {" ≈ "}{new Date(ride.arrivalAt).toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" })}
+      {" · "}{pick("GPS estimate", "ប៉ាន់ស្មានតាម GPS")}
+    </p>}
     <RideMap from={pickup} to={destination} driver={location ?? undefined} trackingPhase={ride.status === "Pending" ? "waiting" : ride.status === "Accepted" ? "pickup" : "trip"} label={t("tracking.mapLabel")} />
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-hidden="true">
       <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-sky-500" />{t("ride.pickup")}</span>

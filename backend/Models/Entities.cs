@@ -17,6 +17,9 @@ public class User
     public int SecurityVersion { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>Person shown on the SOS screen so the rider can call or text them their trip link.</summary>
+    public string? EmergencyContactName { get; set; }
+    public string? EmergencyContactPhone { get; set; }
     public UserProfilePhoto? ProfilePhoto { get; set; }
 }
 public class Driver
@@ -69,6 +72,21 @@ public class Ride
     public double? DriverLongitude { get; set; }
     public double? DriverLocationAccuracy { get; set; }
     public DateTimeOffset? DriverLocationUpdatedAt { get; set; }
+    /// <summary>When a driver or ride merchant took the request. Cancellation grace periods run from here.</summary>
+    public DateTimeOffset? AcceptedAt { get; set; }
+    /// <summary>When the assigned driver reported reaching the pickup point. No-show waiting runs from here.</summary>
+    public DateTimeOffset? ArrivedAt { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    /// <summary>Customer, Guest, Driver, Merchant, Admin or System.</summary>
+    public string? CancelledBy { get; set; }
+    public string? CancelReason { get; set; }
+    /// <summary>Fee owed by the customer for a late cancellation or a no-show. Null when the cancellation was free.</summary>
+    public decimal? CancellationFee { get; set; }
+    /// <summary>Charged (taken from the wallet), Due (not yet collected) or Carried (added to the fare of <see cref="CarriedToRideId"/>).</summary>
+    public string? FeeStatus { get; set; }
+    public Guid? CarriedToRideId { get; set; }
+    /// <summary>Earlier unpaid cancellation fees collected with this ride's fare.</summary>
+    public decimal? CarriedFee { get; set; }
     public byte[] Version { get; set; } = [];
 }
 public class Payment

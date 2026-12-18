@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Grab.Api.Data;
@@ -21,8 +22,10 @@ internal static class RideDispatch
         (ride.ScheduledFor ?? ride.CreatedAt) > now.AddMinutes(-15) && !(ride.ScheduledFor > now.AddMinutes(15));
 }
 
-public class RideService(GrabDbContext db, PlatformSettingsService platform, AdminAccessService access) : IRideService
+public class RideService(GrabDbContext db, PlatformSettingsService platform, AdminAccessService access, WalletService wallet) : IRideService
 {
+    internal const string FeeCharged = "Charged", FeeDue = "Due", FeeCarried = "Carried";
+
     private static RideVehicleType MerchantVehicleType(Merchant merchant) =>
         Enum.TryParse<RideVehicleType>(merchant.Category, out var selected) && Enum.IsDefined(selected)
             ? selected : RideVehicleType.Motorcycle;
@@ -74,6 +77,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             ride.MerchantId = merchant.Id;
             ride.Merchant = merchant;
             ride.Status = RideStatus.Accepted;
+            ride.AcceptedAt = DateTimeOffset.UtcNow;
         }
         db.RideMerchantResponses.Add(new RideMerchantResponse { RideId = rideId, MerchantId = merchant.Id, Accepted = accept, IsActive = accept });
         // The ride rowversion and filtered unique indexes make simultaneous claims atomic.
@@ -84,6 +88,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
     public async Task<RideDto> Book(Guid customerId, BookRideRequest r, CancellationToken ct)
     {
         var ride = await NewRide(customerId, r, ct);
+        await CarryDueFees(db, customerId, ride, ct);
         db.Rides.Add(ride);
         await db.SaveChangesAsync(ct);
         return ride.Dto();
@@ -118,6 +123,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         if (!cancel) return ride.Dto();
         if (ride.Status is not (RideStatus.Pending or RideStatus.Accepted))
             throw new ApiException(409, "Only pending or accepted rides can be cancelled.");
+        ride.CancelledBy = "Guest";
         return await Apply(ride, RideStatus.Cancelled, ct);
     }
 
@@ -189,7 +195,8 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
         }
         return ride.Dto() with { PickupPin = role==Role.Customer && ride.Status==RideStatus.Accepted ? ride.StartPin : null };
     }
-    public async Task<RideDto> Transition(Guid userId, Role role, Guid id, RideStatus next, CancellationToken ct, string? pin = null)
+    public async Task<RideDto> Transition(Guid userId, Role role, Guid id, RideStatus next, CancellationToken ct, string? pin = null,
+        string? reason = null, decimal? acceptFee = null)
     {
         if (role == Role.Admin) await access.Require(userId, "rides.manage", ct);
         var ride = await db.Rides.Include(r => r.Merchant).SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new ApiException(404, "Ride not found.");
@@ -208,6 +215,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
                 if (ride.VehicleType != DriverService.Vehicle(driver.VehicleType)) throw new ApiException(403, "This ride requires another vehicle.");
                 if (!driver.IsAvailable) throw new ApiException(409, "Driver is already on a ride.");
                 ride.DriverId = driver.Id;
+                ride.AcceptedAt = DateTimeOffset.UtcNow;
                 driver.IsAvailable = false;
             }
             else
@@ -239,7 +247,116 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             if(ride.StartPin!=pin) throw new ApiException(409,"Ask the passenger for the six-digit pickup PIN.");
             ride.StartPin=null;
         }
+        if (next == RideStatus.Cancelled) await Cancel(ride, role, reason, acceptFee, ct);
         return await Apply(ride, next, ct);
+    }
+
+    /// <summary>Records who cancelled and why, and charges a late-cancellation or no-show fee when one applies.</summary>
+    private async Task Cancel(Ride ride, Role role, string? reason, decimal? acceptFee, CancellationToken ct)
+    {
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (reason is not null && (reason.Length > 120 || reason.Any(char.IsControl)))
+            throw new ApiException(400, "Keep the reason to one line of at most 120 characters.");
+        var now = DateTimeOffset.UtcNow;
+        decimal fee = 0;
+        if (role == Role.Customer)
+        {
+            var quote = RideCancellation.ForPassenger(ride, now);
+            // The passenger must have seen the exact fee; a quote that changed in the meantime is refused.
+            if (quote.Fee > 0 && acceptFee != quote.Fee)
+                throw new ApiException(409, $"Cancelling now has a {quote.Fee.ToString("0.00", CultureInfo.InvariantCulture)} USD fee. Review it and confirm to cancel.");
+            fee = quote.Fee;
+        }
+        else if (role is Role.Driver or Role.Merchant && reason == RideCancellation.NoShowReason)
+        {
+            var from = RideCancellation.NoShowFrom(ride)
+                ?? throw new ApiException(409, "Tell the passenger you are at the pickup point before reporting a no-show.");
+            if (now < from) throw new ApiException(409, "Wait five minutes at the pickup point before reporting a no-show.");
+            fee = RideCancellation.NoShowFee(ride);
+        }
+        ride.CancelledBy = role.ToString();
+        ride.CancelReason = reason;
+        if (fee > 0) await Charge(ride, fee, ct);
+    }
+
+    /// <summary>Takes the fee from a funded wallet and pays it to the driver or merchant; otherwise it is added to the next booking.</summary>
+    private async Task Charge(Ride ride, decimal fee, CancellationToken ct)
+    {
+        ride.CancellationFee = fee;
+        var account = await db.Wallets.SingleOrDefaultAsync(w => w.UserId == ride.CustomerId && w.Demo == wallet.Demo, ct);
+        if (account is null || account.Balance < fee)
+        {
+            ride.FeeStatus = FeeDue;
+            return;
+        }
+        var route = $"Cancellation fee · {ride.PickupLocation} → {ride.Destination}";
+        wallet.Record(account, ride.Id, "cancel-fee", -fee, route.Length > 180 ? route[..179] + "…" : route);
+        ride.FeeStatus = FeeCharged;
+        var partner = ride.Merchant is { } merchant ? merchant.UserId
+            : await db.Drivers.Where(d => d.Id == ride.DriverId).Select(d => d.UserId).SingleAsync(ct);
+        db.Earnings.Add(new Earning { OrderId = ride.Id, UserId = partner, Demo = account.Demo, Source = "RideCancel", Gross = fee });
+    }
+
+    /// <summary>Adds the customer's uncollected cancellation fees to a new booking, in the caller's SaveChanges.</summary>
+    internal static async Task CarryDueFees(GrabDbContext db, Guid customerId, Ride ride, CancellationToken ct)
+    {
+        var due = await db.Rides.Where(r => r.CustomerId == customerId && r.FeeStatus == FeeDue).ToListAsync(ct);
+        if (due.Count == 0) return;
+        foreach (var old in due) { old.FeeStatus = FeeCarried; old.CarriedToRideId = ride.Id; }
+        ride.CarriedFee = due.Sum(r => r.CancellationFee ?? 0);
+    }
+
+    /// <summary>A cancelled booking no longer collects earlier fees; they wait for the next one again.</summary>
+    internal static async Task ReleaseCarriedFees(GrabDbContext db, Ride ride, CancellationToken ct)
+    {
+        if (ride.CarriedFee is not > 0) return;
+        foreach (var old in await db.Rides.Where(r => r.CarriedToRideId == ride.Id).ToListAsync(ct))
+        {
+            old.FeeStatus = FeeDue;
+            old.CarriedToRideId = null;
+        }
+        ride.CarriedFee = null;
+    }
+
+    private async Task<Ride> AssignedRide(Guid userId, Role role, Guid id, CancellationToken ct)
+    {
+        var ride = await db.Rides.Include(r => r.Merchant).SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw new ApiException(404, "Ride not found.");
+        var assigned = role == Role.Merchant
+            ? ride.Merchant?.UserId == userId && ride.Merchant.Service == MerchantServiceKind.GrabRide
+            : role == Role.Driver && await db.Drivers.AnyAsync(d => d.Id == ride.DriverId && d.UserId == userId, ct);
+        if (!assigned) throw new ApiException(404, "Ride not found.");
+        return ride;
+    }
+
+    public async Task<RideDto> ArrivedAtPickup(Guid userId, Role role, Guid id, CancellationToken ct)
+    {
+        var ride = await AssignedRide(userId, role, id, ct);
+        if (ride.Status != RideStatus.Accepted) throw new ApiException(409, "Report your arrival while heading to the pickup point.");
+        var now = DateTimeOffset.UtcNow;
+        // A recent shared location far from the pickup point cannot start the no-show wait.
+        if (ride.DriverLatitude is double lat && ride.DriverLongitude is double lng && ride.DriverLocationUpdatedAt > now.AddMinutes(-2)
+            && DeliveryPricing.Kilometres(lat, lng, ride.PickupLatitude, ride.PickupLongitude) > 0.5)
+            throw new ApiException(409, "Your shared location is not near the pickup point yet.");
+        if (ride.ArrivedAt is null)
+        {
+            ride.ArrivedAt = now;
+            if (ride.CustomerId is Guid customer)
+                db.PushNotices.Add(new PushNotice { UserId = customer, Title = "Your driver is at the pickup point", Path = "/rides" });
+            await db.SaveChangesAsync(ct);
+        }
+        return ride.Dto();
+    }
+
+    public async Task<RideCancellationDto> Cancellation(Guid userId, Role role, Guid id, CancellationToken ct)
+    {
+        var ride = role == Role.Customer
+            ? await db.Rides.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id && r.CustomerId == userId, ct) ?? throw new ApiException(404, "Ride not found.")
+            : role is Role.Driver or Role.Merchant ? await AssignedRide(userId, role, id, ct) : throw new ApiException(404, "Ride not found.");
+        var quote = role == Role.Customer ? RideCancellation.ForPassenger(ride, DateTimeOffset.UtcNow)
+            : new(0, "partner", "Cancelling is free for the passenger unless you report a no-show.", null);
+        return new(quote.Fee, quote.Code, quote.Message, quote.FreeUntil, RideCancellation.ArriveBy(ride),
+            RideCancellation.NoShowFrom(ride), RideCancellation.NoShowFee(ride));
     }
 
     /// <summary>Moves an authorized ride to its next status and frees the assigned driver or merchant when it ends.</summary>
@@ -268,6 +385,11 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
             ride.DriverLocationUpdatedAt = null;
         }
         if (next == RideStatus.Completed) ride.CompletedAt = DateTimeOffset.UtcNow;
+        if (next == RideStatus.Cancelled)
+        {
+            ride.CancelledAt = DateTimeOffset.UtcNow;
+            await ReleaseCarriedFees(db, ride, ct);
+        }
         // One atomic SaveChanges transaction plus ride AND driver rowversions prevents double acceptance.
         await db.SaveChangesAsync(ct);
         return ride.Dto();
@@ -275,12 +397,7 @@ public class RideService(GrabDbContext db, PlatformSettingsService platform, Adm
 
     public async Task<RideDto> UpdateLocation(Guid userId, Role role, Guid id, RideLocationRequest? location, CancellationToken ct)
     {
-        var ride = await db.Rides.Include(r => r.Merchant).SingleOrDefaultAsync(r => r.Id == id, ct)
-            ?? throw new ApiException(404, "Ride not found.");
-        var assigned = role == Role.Merchant
-            ? ride.Merchant?.UserId == userId && ride.Merchant.Service == MerchantServiceKind.GrabRide
-            : role == Role.Driver && await db.Drivers.AnyAsync(d => d.Id == ride.DriverId && d.UserId == userId, ct);
-        if (!assigned) throw new ApiException(404, "Ride not found.");
+        var ride = await AssignedRide(userId, role, id, ct);
         if (ride.Status is not (RideStatus.Accepted or RideStatus.InProgress))
             throw new ApiException(409, "Location sharing is available only during an active assigned ride.");
         if (location is not null && (!double.IsFinite(location.Latitude) || location.Latitude is < -90 or > 90

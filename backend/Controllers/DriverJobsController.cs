@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Grab.Api.Controllers;
 
 [ApiController, Route("api/driver-jobs")]
-public sealed class DriverJobsController(GrabDbContext db, DriverMatching matching) : ApiControllerBase
+public sealed class DriverJobsController(GrabDbContext db, DriverMatching matching, AutomaticDispatch offers) : ApiControllerBase
 {
     private async Task<Driver> Driver(CancellationToken ct) =>
         await db.Drivers.SingleOrDefaultAsync(d => d.UserId == UserId, ct)
@@ -44,16 +44,27 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
         var driver = await Driver(ct);
         if (point != null && !driver.IsAvailable) throw new ApiException(409, "Finish your current job before matching again.");
         matching.Update(UserId, point);
+        if (point == null) await offers.Refresh(db, ct);
         return new { enabled = point != null };
     }
 
+    [HttpPost("offers/{offerId:guid}/pass"), Authorize(Roles = "Driver")]
+    public async Task<object> Pass(Guid offerId, CancellationToken ct)
+    {
+        offers.Pass(UserId, offerId);
+        await offers.Refresh(db, ct);
+        return new { saved = true };
+    }
+
     [HttpGet, Authorize(Roles = "Driver")]
-    public async Task<object> Jobs(CancellationToken ct)
+    public async Task<object> Jobs([FromServices] ArrivalForecast forecast, CancellationToken ct)
     {
         var driver = await Driver(ct);
         var point = driver.IsAvailable ? matching.Current(UserId) : null;
         var (lat, lng) = point ?? (0d, 0d);
         var nearby = point != null;
+        var offer = nearby ? offers.Current(UserId) : null;
+        var offeredId = offer?.JobId;
         const double radians = Math.PI / 180;
         // Order by the dot product of the two unit vectors, then apply the feed limit in SQL.
         var north = Math.Sin(lat * radians);
@@ -61,7 +72,8 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
         var food = await db.MerchantOrders.AsNoTracking()
             .Where(o => (o.DriverId == driver.Id && (o.Status == MerchantOrderStatus.Accepted || o.Status == MerchantOrderStatus.OnTheWay))
                 || (driver.IsAvailable && o.DriverRequested && o.DriverId == null && o.Status == MerchantOrderStatus.Accepted))
-            .OrderByDescending(o => nearby && o.Merchant.PickupLatitude.HasValue && o.Merchant.PickupLongitude.HasValue
+            .OrderByDescending(o => o.Id == offeredId)
+            .ThenByDescending(o => nearby && o.Merchant.PickupLatitude.HasValue && o.Merchant.PickupLongitude.HasValue
                 ? north * Math.Sin(o.Merchant.PickupLatitude.Value * radians)
                   + east * Math.Cos(o.Merchant.PickupLatitude.Value * radians) * Math.Cos((o.Merchant.PickupLongitude.Value - lng) * radians)
                 : -2.0)
@@ -77,7 +89,8 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
         var rides = await db.Rides.AsNoTracking().InDispatchWindow(DateTimeOffset.UtcNow)
             .Where(r => (r.DriverId == driver.Id && (r.Status == RideStatus.Accepted || r.Status == RideStatus.InProgress))
                 || (driver.IsAvailable && r.Status == RideStatus.Pending && r.VehicleType == vehicle))
-            .OrderByDescending(r => nearby
+            .OrderByDescending(r => r.Id == offeredId)
+            .ThenByDescending(r => nearby
                 ? north * Math.Sin(r.PickupLatitude * radians)
                   + east * Math.Cos(r.PickupLatitude * radians) * Math.Cos((r.PickupLongitude - lng) * radians)
                 : -2.0)
@@ -102,7 +115,12 @@ public sealed class DriverJobsController(GrabDbContext db, DriverMatching matchi
         var batches = await DeliveryBatches.Suggest(db, food.Where(o => !o.assigned && o.ReadyAt != null).Select(o => o.Id).ToList(), ct);
         var pickupMinutes = pickupKm.ToDictionary(x => x.Key, x => Math.Max(1, (int)Math.Ceiling(DriverMatching.TravelMinutes(x.Value, driver.VehicleType))));
         if (!driver.IsAvailable) food = food.OrderBy(o => o.DistanceKm).ThenBy(o => o.Id).ToList();
-        return new { driver.IsAvailable, driver.VehicleType, food, pickupKm, pickupMinutes, batches, rider, rides = rides.Select(r => r.Dto()), rideTotal, foodTotal };
+        if (!food.Any(o => o.Id == offeredId) && !rides.Any(r => r.Id == offeredId)) offer = null;
+        var assigned = food.Where(o => o.assigned).Select(o => o.Id).ToList();
+        Dictionary<Guid, ArrivalDto> arrivals = assigned.Count == 0 ? [] :
+            await forecast.Food(await db.MerchantOrders.AsNoTracking().Where(o => assigned.Contains(o.Id) && o.DriverId == driver.Id).ToListAsync(ct), ct);
+        return new { driver.IsAvailable, driver.VehicleType, food, pickupKm, pickupMinutes, batches, rider,
+            rides = rides.Select(r => r.Dto()), rideTotal, foodTotal, offer, serverTime = DateTimeOffset.UtcNow, arrivals };
     }
 
     [HttpGet("demand"), Authorize(Roles = "Driver,Admin")]

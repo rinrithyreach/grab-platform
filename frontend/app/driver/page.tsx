@@ -16,6 +16,9 @@ import { refreshWhileVisible } from "@/lib/visible-refresh";
 import type { DriverJobs } from "@/lib/api";
 import MerchantRideNavigation from "@/components/MerchantRideNavigation";
 import RideLocationSharing from "@/components/RideLocationSharing";
+import RideCancelButton from "@/components/RideCancelButton";
+import RidePickupControls from "@/components/RidePickupControls";
+import RideSos from "@/components/RideSos";
 
 export default function DriverPage() {
   const { user, ready } = useAuth();
@@ -33,29 +36,33 @@ function Jobs() {
   const { api } = useAuth();
   const { t, pick } = useT();
   const [pins, setPins] = useState<Record<string, string>>({});
-  const [suggestion, suggest] = useState("");
-  useEffect(() => {
-    const offer = (event: Event) => suggest((event as CustomEvent<string>).detail);
-    window.addEventListener("grab:offer", offer);
-    return () => window.removeEventListener("grab:offer", offer);
-  }, []);
+  const [offset, setOffset] = useState(0);
   const [data,setData] = useState<DriverJobs>();
   const [error,setError] = useState("");
   const [loadError,setLoadError] = useState("");
   const [busy,setBusy] = useState(false);
   const [revision,refresh] = useState(0);
   useEffect(() => refreshWhileVisible(async signal => {
-    try { const result = await api.driverJobs(signal); if (!signal.aborted) { setData(result); setLoadError(""); } }
+    try {
+      const result = await api.driverJobs(signal);
+      if (!signal.aborted) {
+        setData(result);
+        setOffset(result.serverTime ? Date.parse(result.serverTime) - Date.now() : 0);
+        setLoadError("");
+      }
+    }
     catch (e) { if (!signal.aborted) setLoadError(errorMessage(e,t)); }
   },4000), [api,t,revision]);
   function distance(id: string) {
     const km = data?.pickupKm?.[id];
     return km == null ? null : <p className="text-sm font-semibold" role="status">
-      {suggestion === id && <span className="mr-2 rounded-full bg-brand-soft px-2 py-1 text-brand">{pick("Suggested for you", "ណែនាំសម្រាប់អ្នក")}</span>}
       {km.toFixed(2)} {pick("km to pickup", "គីឡូម៉ែត្រទៅកន្លែងទទួល")}
       {data?.pickupMinutes?.[id] && <span className="text-muted"> · ≈ {data.pickupMinutes[id]} {pick("min", "នាទី")}</span>}
     </p>;
   }
+  const offer = data?.offer;
+  const ride = data?.rides.find(r => r.id === offer?.jobId && r.status === "Pending");
+  const meal = data?.food.find(o => o.id === offer?.jobId && !o.assigned);
   async function act(change: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -67,6 +74,22 @@ function Jobs() {
     {loadError && <p role="alert">{loadError}</p>}
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {!data ? !loadError && t("common.loading") : <>
+      {data.isAvailable && offer && (ride || meal) && <TimedOffer key={offer.id} expires={Date.parse(offer.expiresAt) - offset}
+        busy={busy} pass={() => act(() => api.post("driver-jobs/offers/" + offer.id + "/pass"))}
+        accept={() => act(() => ride ? api.updateRideStatus(ride.id, "Accepted") : api.foodJob(offer.jobId, "claim"))}>
+        {ride && <>
+          <p className="text-lg font-bold">GrabRide · {money(ride.fare)}</p>
+          <p>{[ride.pickupLocation, ride.waypoints, ride.destination].filter(Boolean).join(" → ")}</p>
+          <ScheduledPickup ride={ride} />
+          {ride.shared && <p>{pick("Two passengers · split cash", "អ្នកដំណើរពីរនាក់ · ចែកថ្លៃ")}</p>}
+        </>}
+        {meal && <>
+          <p className="text-lg font-bold">GrabFood · {money(meal.deliveryFee)}</p>
+          <p>{meal.merchant} · {meal.pickup}</p>
+          <FoodProgress order={meal} />
+        </>}
+        {distance(offer.jobId)}
+      </TimedOffer>}
       <section className="rounded-2xl bg-brand-soft p-6">
         <p className="text-sm font-semibold">{pick("Gross earnings · completed jobs","ចំណូលសរុប · ការងារបញ្ចប់")}</p>
         <p className="text-3xl font-bold text-brand">{money(data.rideTotal+data.foodTotal)}</p>
@@ -107,12 +130,14 @@ function Jobs() {
         {r.status==="Accepted" && r.needsPin && <DeliveryPin value={pins[r.id] ?? ""} onChange={pin=>setPins({...pins,[r.id]:pin})} />}
         {data.rider?.rideId === r.id && <p>{data.rider.name} {data.rider.phone && <a className="text-brand underline" href={`tel:${data.rider.phone}`}>{data.rider.phone}</a>}</p>}
         {r.status !== "Pending" && <MerchantRideNavigation ride={r} />}
+        <RidePickupControls ride={r} onChange={() => refresh(v => v + 1)} />
         <div className="flex flex-wrap gap-2">
           {r.status==="InProgress" && r.nextStop ?
           <button className="btn-primary" disabled={busy} onClick={()=>act(()=>api.post("rides/"+r.id+"/arrive",r.nextStop))}>Confirm stop · {r.nextStop.name}</button> :
           <button className="btn-primary" disabled={busy || (r.status === "Accepted" && !!r.scheduledFor && Date.parse(r.scheduledFor) > now)} onClick={() => act(() => api.updateRideStatus(r.id,r.status === "Pending" ? "Accepted" : r.status === "Accepted" ? "InProgress" : "Completed",pins[r.id]))}>
             {r.status === "Pending" ? pick("Accept ride","ទទួលការធ្វើដំណើរ") : r.status === "Accepted" ? pick("Start ride","ចាប់ផ្ដើមដំណើរ") : pick("Complete ride","បញ្ចប់ដំណើរ")}</button>}
-          {r.status === "Accepted" && <button className="btn-outline" disabled={busy} onClick={() => act(() => api.updateRideStatus(r.id,"Cancelled"))}>{t("rides.cancel")}</button>}
+          {r.status === "Accepted" && <RideCancelButton ride={r} role="Driver" className="btn-outline" onCancelled={() => refresh(v => v + 1)} />}
+          {r.status !== "Pending" && <RideSos ride={r} passenger={false} />}
         </div>
       </article>)}
       {data.food.map((o, index) => <article key={o.id} className="card space-y-3 p-5">
@@ -120,7 +145,7 @@ function Jobs() {
         <p className="text-xs font-semibold text-muted">{o.assigned && data.food.length > 1 && pick(`Stop ${index + 1} · `, `ទីតាំង ${index + 1} · `)}#{o.id.slice(0, 8)}</p>
         {distance(o.id)}
         <p>{o.pickup}{o.assigned && <> → {o.address} {o.phone && <a className="text-brand underline" href={`tel:${o.phone}`}>{o.phone}</a>}</>}</p>
-        <FoodProgress order={o} />
+        <FoodProgress order={{ ...o, arrival: data.arrivals?.[o.id] }} />
         <DropOffLink lat={o.latitude} lng={o.longitude} />
         {o.assigned && <p className="font-semibold">{o.cashDue > 0
           ? pick("Collect cash", "ប្រមូលសាច់ប្រាក់") + " · " + formatPaid(o.cashDue, o.currency, o.exchangeRate)
@@ -149,4 +174,29 @@ function Jobs() {
     </div>
     <Link href="/support" className="btn-outline">{t("help.title")}</Link>
   </>;
+}
+
+function TimedOffer({ expires, busy, accept, pass, children }: {
+  expires: number; busy: boolean; accept: () => void; pass: () => void; children: React.ReactNode;
+}) {
+  const { pick } = useT();
+  const [now, tick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.ceil((expires - now) / 1000);
+  if (seconds <= 0) return null;
+  return <section className="space-y-3 rounded-2xl border-2 border-brand bg-background p-5 shadow-sm">
+    <div className="flex items-center justify-between gap-2">
+      <h2 role="status" className="font-bold text-brand">{pick("New driver offer", "ការងារថ្មីសម្រាប់អ្នក")}</h2>
+      <span role="timer" className="rounded-full bg-brand-soft px-3 py-1 font-bold tabular-nums text-brand">{seconds} {pick("sec", "វិនាទី")}</span>
+    </div>
+    {children}
+    <p className="text-sm text-muted">{pick("Other drivers can still accept. Pass to offer this job to the next driver.", "អ្នកបើកបរផ្សេងអាចទទួលបាន។ រំលងដើម្បីផ្តល់ការងារទៅអ្នកបើកបរបន្ទាប់។")}</p>
+    <div className="flex gap-2">
+      <button className="btn-primary flex-1" disabled={busy} onClick={accept}>{pick("Accept offer", "ទទួលការងារ")}</button>
+      <button className="btn-outline" disabled={busy} onClick={pass}>{pick("Pass", "រំលង")}</button>
+    </div>
+  </section>;
 }

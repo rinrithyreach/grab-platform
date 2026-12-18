@@ -43,6 +43,8 @@ public record GuestOrderResponse(MerchantOrderDto Order, string AccessToken);
 public record MerchantOrderItemDto(Guid ListingId, string Title, decimal UnitPrice, int Quantity, decimal LineTotal, Guid? ChoiceId = null, List<ProductAddOn>? AddOns = null, Guid? LineId = null);
 
 /// <summary>Contact details are available to the owner of the receipt and the fulfilling merchant.</summary>
+public record ArrivalDto(DateTimeOffset At, bool Gps, int Samples, bool Conditions);
+
 public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, MerchantServiceKind Service,
     MerchantOrderStatus Status, OrderPaymentMethod PaymentMethod, List<MerchantOrderItemDto> Items,
     decimal Subtotal, decimal DeliveryFee, decimal Total, string DeliveryAddress, string Note,
@@ -53,7 +55,8 @@ public record MerchantOrderDto(Guid Id, Guid MerchantId, string MerchantName, Me
     string? RefundStatus = null, string? RefundResponse = null, DateTimeOffset? ScheduledFor = null, string? DeliveryIssue = null, int PointsSpent = 0,
     double? DistanceKm = null, DateTimeOffset? EstimatedReadyAt = null, DateTimeOffset? ReadyAt = null,
     DateTimeOffset? EstimatedDeliveryAt = null, string? DeliveryPin = null, bool RequiresPin = false, bool Expired = false,
-    double? DeliveryLatitude = null, double? DeliveryLongitude = null, Guid? CheckoutId = null, bool Collect = false, Guid? PlanId = null, decimal? RefundAmount = null);
+    double? DeliveryLatitude = null, double? DeliveryLongitude = null, Guid? CheckoutId = null, bool Collect = false, Guid? PlanId = null, decimal? RefundAmount = null,
+    ArrivalDto? Arrival = null);
 
 public static class OrderLimits
 {

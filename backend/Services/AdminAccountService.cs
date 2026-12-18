@@ -62,7 +62,7 @@ public class AdminAccountService(GrabDbContext db, IPasswordHasher<User> hasher,
         p.Bio = bio;
         p.RefreshSeconds = r.RefreshSeconds; p.CompactTables = r.CompactTables;
         await Save(u, p, emailChanged ? "Updated profile and sign-in email" : "Updated administrator profile", ct);
-        return new(await Dto(u, p, ct), auth.Token(u));
+        return new(await Dto(u, p, ct), await auth.SignIn(u, ct));
     }
     public async Task<AdminProfileResponse> ChangePassword(Guid id, AdminPasswordRequest r, CancellationToken ct)
     {
@@ -73,14 +73,14 @@ public class AdminAccountService(GrabDbContext db, IPasswordHasher<User> hasher,
         u.PasswordHash = hasher.HashPassword(u, r.NewPassword); u.SecurityVersion++;
         p.PasswordChangedAt = DateTimeOffset.UtcNow;
         await Save(u, p, "Changed administrator password; revoked other sessions", ct);
-        return new(await Dto(u, p, ct), auth.Token(u));
+        return new(await Dto(u, p, ct), await auth.SignIn(u, ct));
     }
     public async Task<AdminProfileResponse> RevokeSessions(Guid id, CancellationToken ct)
     {
         var u = await User(id, ct); var p = await Profile(id, ct);
         u.SecurityVersion++;
         await Save(u, p, "Signed out other administrator sessions", ct);
-        return new(await Dto(u, p, ct), auth.Token(u));
+        return new(await Dto(u, p, ct), await auth.SignIn(u, ct));
     }
     public async Task<AdminProfileDto> Avatar(Guid id, IFormFile? file, CancellationToken ct)
     {

@@ -4,6 +4,14 @@ University group project (Group 6). We research the Grab super-app and build a s
 
 Services: **GrabRide, GrabFood and GrabExpress** (Express replaces Mart).
 
+## Live operations, timed offers and arrival estimates
+
+Open **Admin → Live operations** to follow active rides, restaurant deliveries, parcels, available drivers and SOS reports. On **Driver**, select **Use my location** to receive timed offers. Customers can follow estimated arrivals in **Orders** and **Rides**. See the [Phase 16 demo](OPERATIONS.md#16-live-operations-and-dispatch). These changes use the existing database schema.
+
+## Sessions, ride safety, SQL restaurants, Claude assistant and CI
+
+Sign-ins now last across tabs and restarts (14 days without use, at most 30). Rides have cancellation fees, no-show reports and an **SOS** button with a safety queue under **Admin → Rides**. The six sample restaurants live in SQL, and **Food** lists every approved restaurant. The shopping assistant asks Claude when the API has credentials, and the on-device model answers otherwise. Playwright browser tests and GitHub Actions run everything against throwaway databases. See [the walkthrough](OPERATIONS.md#15-sessions-ride-safety-sql-restaurants-claude-assistant-and-browser-tests) and apply the `RefreshSessions` and `RideSafety` migrations first.
+
 ## More services
 
 Open **Home → More services** or `/plus`. The [30-feature walkthrough](ADVANCED_FEATURES.md) covers the trip planner, pickup branches, kitchen stock, prepaid meal plans, QR handoffs, demo wallet transfers, parcel claims and analytics. Use a separate browser profile for each role.

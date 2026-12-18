@@ -48,6 +48,9 @@ test("manual ride refresh responds to clicks and its result wins over an older p
     "@/components/ScheduledPickup": data('export default () => null; export const RideStatusLabel = ({ride}) => "rides." + ride.status;'),
     "@/components/CustomerRideTracking": empty,
     "@/components/MerchantRideNavigation": empty,
+    "@/components/RideCancelButton": empty,
+    "@/components/RideSos": empty,
+    "@/lib/ride-safety": data("export const feeLines = () => [];"),
   };
   let source = ts.transpileModule(await readFile(new URL("../app/rides/page.tsx", import.meta.url), "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },

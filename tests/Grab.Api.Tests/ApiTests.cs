@@ -10,6 +10,7 @@ using Grab.Api.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -23,9 +24,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     private readonly string database = "GrabPlatformTest_" + Guid.NewGuid().ToString("N");
     public ApiFactory()
     {
+        // Tests create exactly the data they need; SampleCatalogTests seeds the sample restaurants itself.
+        Environment.SetEnvironmentVariable("SampleCatalog__SeedOnStartup", "false");
+        // Never call a paid model from tests: AssistantTests turns the assistant on with a scripted model.
+        Environment.SetEnvironmentVariable("Assistant__Enabled", "false");
         Environment.SetEnvironmentVariable("Jwt__SigningKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+        // GRAB_TEST_SQL_CONNECTION (e.g. SQL logins in CI) wins over GRAB_TEST_SQL_SERVER (Windows sign-in); the database is always a new one.
+        var shared = Environment.GetEnvironmentVariable("GRAB_TEST_SQL_CONNECTION");
         var server = Environment.GetEnvironmentVariable("GRAB_TEST_SQL_SERVER") ?? "localhost";
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", $"Server={server};Database={database};Trusted_Connection=True;TrustServerCertificate=True");
+        var connection = new SqlConnectionStringBuilder(string.IsNullOrWhiteSpace(shared) ? $"Server={server};Trusted_Connection=True;TrustServerCertificate=True" : shared)
+            { InitialCatalog = database };
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", connection.ConnectionString);
     }
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
     public async Task InitializeDatabase(string? targetMigration = null)

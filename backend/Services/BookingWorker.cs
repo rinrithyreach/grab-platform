@@ -30,6 +30,7 @@ public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILog
     // Each job has its own scope and timer. A slow provider cannot delay expiry,
     // lock up notification delivery or cause concurrent use of a DbContext.
     protected override Task ExecuteAsync(CancellationToken ct) => Task.WhenAll(
+        Repeat("driver offers", 5, (db, services) => services.GetRequiredService<AutomaticDispatch>().Refresh(db, ct), ct),
         Repeat("booking expiry", 30, async (db, services) =>
         {
             services.GetRequiredService<DriverMatching>().Expire();
@@ -70,6 +71,9 @@ public sealed class BookingWorker(IServiceScopeFactory scopes,PushKeys keys,ILog
         {
             r.Status = RideStatus.Cancelled;
             r.Expired = true;
+            r.CancelledBy = "System";
+            r.CancelledAt = now;
+            await RideService.ReleaseCarriedFees(db, r, ct);
         }
         await db.SaveChangesAsync(ct);
         await OrderService.ExpireUnanswered(db, wallet, now, ct);

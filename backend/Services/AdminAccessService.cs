@@ -22,7 +22,7 @@ public static class AdminPermissions
         new("listings", "Listings & banners", "Inspect listings and homepage banners.", "Edit, publish and feature listings, and upload homepage banners."),
         new("promotions", "Promotions & coupons", "Inspect product promotions and promo codes.", "Create, edit, schedule, pause and delete promotions and coupons."),
         new("categories", "Categories & subcategories", "Inspect GrabFood and GrabExpress categories.", "Create, edit and delete categories and subcategories."),
-        new("rides", "Rides", "Inspect all rides.", "Cancel active rides."),
+        new("rides", "Rides", "Inspect all rides and SOS alerts.", "Cancel active rides and handle SOS alerts."),
         new("orders", "Orders & Express", "Inspect GrabFood and GrabExpress shop orders.", "Advance, reject or cancel food and Express orders."),
         new("deliveries", "Deliveries", "Inspect parcel deliveries.", "Cancel deliveries or mark them failed."),
         new("drivers", "Drivers", "Inspect drivers.", "Onboard drivers and set availability."),

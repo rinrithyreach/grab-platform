@@ -10,6 +10,9 @@ import { money } from "@/lib/brand";
 import { useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import MerchantRideNavigation from "./MerchantRideNavigation";
+import RideCancelButton from "./RideCancelButton";
+import RidePickupControls from "./RidePickupControls";
+import RideSos from "./RideSos";
 import { ListSkeleton } from "./Skeleton";
 
 export default function MerchantRideRequests() {
@@ -62,6 +65,13 @@ export default function MerchantRideRequests() {
     else if ((!viewingId || !viewing) && element.open) element.close();
   }, [viewingId, viewing]);
 
+  // After arrival, no-show or cancel controls change the ride, show the new state at once.
+  async function reload() {
+    generation.current += 1;
+    const next = await api.merchantRideInbox();
+    if (alive.current) receive(next);
+  }
+
   async function action(work: () => Promise<MerchantRideInbox>, done: string) {
     if (acting.current) return;
     acting.current = true; generation.current += 1;
@@ -110,8 +120,10 @@ export default function MerchantRideRequests() {
       <div className="mb-4 flex flex-wrap justify-between gap-2"><h3 className="font-bold">{t("merchant.rides.active")}</h3><span className="text-sm font-semibold text-brand">{t(`rides.${inbox.activeRide.ride.status}`)}</span></div>
       {route(inbox.activeRide)}
       <MerchantRideNavigation key={inbox.activeRide.ride.id} ride={inbox.activeRide.ride} />
+      <div className="mt-4"><RidePickupControls ride={inbox.activeRide.ride} onChange={reload} /></div>
       <div className="mt-5 flex flex-wrap gap-3">
-        {inbox.activeRide.ride.status === "Accepted" && <>{inbox.activeRide.ride.needsPin && <input className="input" aria-label="Ride PIN" placeholder="Passenger PIN" value={pin} maxLength={6} onChange={e=>setPin(e.target.value)}/>}<button className="btn-primary h-auto min-h-11 py-2" disabled={busy || (!!inbox.activeRide.ride.scheduledFor && Date.parse(inbox.activeRide.ride.scheduledFor) > now)} onClick={() => transition(inbox.activeRide!, "InProgress")}>{t("merchant.rides.start")}</button><button className="btn-outline" disabled={busy} onClick={() => transition(inbox.activeRide!, "Cancelled")}>{t("rides.cancel")}</button></>}
+        {inbox.activeRide.ride.status === "Accepted" && <>{inbox.activeRide.ride.needsPin && <input className="input" aria-label="Ride PIN" placeholder="Passenger PIN" value={pin} maxLength={6} onChange={e=>setPin(e.target.value)}/>}<button className="btn-primary h-auto min-h-11 py-2" disabled={busy || (!!inbox.activeRide.ride.scheduledFor && Date.parse(inbox.activeRide.ride.scheduledFor) > now)} onClick={() => transition(inbox.activeRide!, "InProgress")}>{t("merchant.rides.start")}</button><RideCancelButton ride={inbox.activeRide.ride} role="Merchant" className="btn-outline" onCancelled={reload} /></>}
+        <RideSos ride={inbox.activeRide.ride} passenger={false} />
         {inbox.activeRide.ride.status === "InProgress" && inbox.activeRide.ride.nextStop &&
           <button className="btn-primary" disabled={busy} onClick={()=>action(async()=>{
             await api.post("rides/"+inbox.activeRide!.ride.id+"/arrive",inbox.activeRide!.ride.nextStop);

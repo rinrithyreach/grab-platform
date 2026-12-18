@@ -1,5 +1,6 @@
 export default function AdminIcon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
+    live: <><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3ZM9 2v17m6-14v17" /></>,
     profile: <><circle cx="12" cy="8" r="4" /><path d="M4 22v-2a8 8 0 0 1 16 0v2" /></>,
     settings: <><path d="m9 3-.7 2.4-2.4 1L3.5 6l-2 3.5 1.7 1.8v2.8l-1.7 1.8 2 3.5 2.4-.4 2.4 1L9 22h4l.7-2.4 2.4-1 2.4.4 2-3.5-1.7-1.8v-2.8l1.7-1.8-2-3.5-2.4.4-2.4-1L13 3H9Z" /><circle cx="11" cy="12.5" r="3" /></>,
     camera: <><path d="M3 7h4l2-3h6l2 3h4v14H3V7Z" /><circle cx="12" cy="13" r="4" /></>,

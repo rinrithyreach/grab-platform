@@ -54,6 +54,11 @@ public record SalesDay(DateOnly Date, int Orders, decimal NetSales);
 public record ProductSales(Guid ListingId, string Title, int Units, decimal GrossSales);
 public record MerchantSalesDto(List<SalesDay> Days, List<ProductSales> Products, decimal Discounts);
 public record MerchantStorefrontDto(MerchantPublicDto Merchant, List<MerchantOfferDto> Listings);
+/// <summary>An automatic store promotion, for a badge on the store card. Kind is amount, percent, freeDelivery or buyGetFree.</summary>
+public record StorePromotionDto(string Kind, decimal Value, int BuyQuantity, int FreeQuantity, bool FirstOrderOnly, decimal MinSubtotal);
+/// <summary>A store card. Rating is the average of visible customer reviews, null until the first one.</summary>
+public record MerchantStoreDto(MerchantPublicDto Merchant, string CoverUrl, int Listings, decimal FromPrice, double? Rating, int Reviews,
+    List<StorePromotionDto> Promotions);
 public record MerchantDashboardDto(MerchantProfileDto Profile, List<MerchantListingDto> Listings);
 public record RideMerchantAreaDto(Guid Id, string Name, string Address, string OpeningHours, RideVehicleType VehicleType);
 /// <summary>The rider phone is only filled in for the merchant’s accepted (active) ride, never for open requests.</summary>

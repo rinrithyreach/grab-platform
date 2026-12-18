@@ -40,6 +40,7 @@ if (!builder.Environment.IsDevelopment())
 builder.Services.AddDbContext<GrabDbContext>(o => o.UseSqlServer(connection));
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<LoginPasswordVerifier>();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IAuthService>(sp => sp.GetRequiredService<AuthService>());
 builder.Services.AddScoped<PlatformSettingsService>();
@@ -51,6 +52,10 @@ builder.Services.AddScoped<IRideService, RideService>();
 builder.Services.AddScoped<IDriverService, DriverService>();
 builder.Services.AddScoped<ICommerceService, CommerceService>();
 builder.Services.AddScoped<MerchantService>();
+builder.Services.Configure<AssistantSettings>(builder.Configuration.GetSection("Assistant"));
+builder.Services.AddSingleton(_ => new AssistantAvailability(TimeProvider.System));
+builder.Services.AddSingleton<IAssistantModel, ClaudeAssistantModel>();
+builder.Services.AddScoped<ShoppingAssistant>();
 builder.Services.AddScoped<BannerService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddHttpClient("road",client=>client.Timeout=TimeSpan.FromSeconds(5));
@@ -66,9 +71,14 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<PushKeys>();
 builder.Services.AddHostedService<BookingWorker>();
+builder.Services.AddHostedService<SampleCatalogSeeder>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, LiveUserId>();
 builder.Services.AddSingleton<DriverMatching>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AutomaticDispatch>();
+builder.Services.AddSingleton<RoadConditions>();
+builder.Services.AddScoped<ArrivalForecast>();
 builder.Services.AddScoped<LiveUpdates>();
 builder.Services.AddDataProtection();
 builder.Services.AddControllers(o => o.Filters.Add<BookingFilter>()).AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
@@ -98,7 +108,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 builder.Services.AddAuthorization();
 builder.Services.AddCors(o => o.AddPolicy("frontend", p => p.WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:3000"])
-    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token", "Idempotency-Key", "X-SignalR-User-Agent", "X-Requested-With").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
+    .WithHeaders("Content-Type", "Authorization", "X-Guest-Order-Token", "X-Guest-Ride-Token", "Idempotency-Key", "X-SignalR-User-Agent", "X-Requested-With", AuthService.CookiePathHeader).WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")));
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -110,12 +120,25 @@ builder.Services.AddRateLimiter(o =>
     };
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Each open tab renews about every 25 minutes; this only stops automated guessing.
+    o.AddPolicy("session", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("delivery-quote", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("food-handoff", context => RateLimitPartition.GetFixedWindowLimiter(context.Request.RouteValues["id"]?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("delivery-stop", context => RateLimitPartition.GetFixedWindowLimiter(context.Request.RouteValues["stopId"]?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Generous on purpose: a person in danger may press SOS repeatedly to send newer locations.
+    o.AddPolicy("sos", context => RateLimitPartition.GetFixedWindowLimiter(context.Request.RouteValues["id"]?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Each message can make several paid model calls. Accounts get their own limit; guests share one per address
+    // (behind the Next.js proxy that is the frontend server, so their limit is larger).
+    o.AddPolicy("assistant", context => context.User.FindFirst("sub")?.Value is { } account
+        ? RateLimitPartition.GetFixedWindowLimiter("account:" + account,
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+        : RateLimitPartition.GetFixedWindowLimiter("guest:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("delivery-booking", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
@@ -157,8 +180,9 @@ else
     app.UseHttpsRedirection();
 }
 app.UseCors("frontend");
-app.UseRateLimiter();
 app.UseAuthentication();
+// After authentication, so a policy can tell signed-in accounts apart.
+app.UseRateLimiter();
 app.UseAuthorization();
 app.Use(async (context, next) =>
 {
@@ -228,6 +252,13 @@ if (args.Contains("--bootstrap-admin"))
     await db.SaveChangesAsync();
     Console.WriteLine("Initial administrator created. Remove Bootstrap secrets now.");
     return;
+}
+// For disposable databases (browser tests, CI). Shared and production databases are migrated with `dotnet ef database update`.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    if (!app.Environment.IsDevelopment()) throw new InvalidOperationException("Database:MigrateOnStartup is only for Development databases.");
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<GrabDbContext>().Database.MigrateAsync();
 }
 app.Run();
 public partial class Program { }

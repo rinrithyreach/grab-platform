@@ -107,4 +107,6 @@ With the production server running, a second terminal can run:
 npm run smoke
 ```
 
-Tests cover API/session behavior, cart/discount calculations, checkout and wallet persistence, search/hours, Express validation/pricing/status/cancellation, and shared browser storage. HTTP smoke checks validate routes/redirects/photos, not browser layout or interactions. Complete the browser QA list in [AUDIT.md](AUDIT.md) before declaring the frontend fully ready.
+Tests cover API/session behavior, cart/discount calculations, checkout and wallet persistence, search/hours, Express validation/pricing/status/cancellation, and shared browser storage. HTTP smoke checks validate routes/redirects/photos, not browser layout or interactions.
+
+Browser tests drive Chromium at desktop and phone sizes against a real API and a throwaway SQL database. Run `npx playwright install chromium` once, then `npm run e2e` (Windows sign-in to SQL Server on `localhost`; set `GRAB_E2E_SQL_SERVER` for a named instance). They use ports 5100 and 3100 and build into `.next-e2e`, so they can run next to `npm run dev`. See [the walkthrough](../OPERATIONS.md#browser-tests-and-ci) for options. Complete the browser QA list in [AUDIT.md](AUDIT.md) before declaring the frontend fully ready.
